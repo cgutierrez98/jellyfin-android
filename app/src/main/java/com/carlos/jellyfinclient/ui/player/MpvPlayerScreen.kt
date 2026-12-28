@@ -1,5 +1,8 @@
 package com.carlos.jellyfinclient.ui.player
 
+import android.content.Context
+import android.media.AudioManager
+import android.view.KeyEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.ViewGroup
@@ -7,9 +10,16 @@ import android.widget.FrameLayout
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,14 +31,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.BrightnessMedium
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,53 +58,102 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.carlos.jellyfinclient.data.api.BaseItemDto
 import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import dev.jdtech.mpv.MPVLib
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private data class MpvTrack(
+    val id: Int,
+    val type: String, // "audio" or "sub"
+    val label: String,
+    val language: String,
+    val selected: Boolean,
+)
 
 @Composable
 fun MpvPlayerOverlay(
     url: String,
+    externalSubtitleUrls: List<String> = emptyList(),
     title: String,
     subtitle: String?,
-    authHeader: String,
     token: String,
     startPositionMs: Long,
+    previousEpisode: BaseItemDto? = null,
+    nextEpisode: BaseItemDto? = null,
+    seasonEpisodes: List<BaseItemDto> = emptyList(),
+    activeItemId: String = "",
+    onSelectEpisode: (BaseItemDto) -> Unit = {},
+    onPlaybackStarted: (positionMs: Long) -> Unit = {},
+    onProgressReport: (positionMs: Long, durationMs: Long, isPaused: Boolean) -> Unit = { _, _, _ -> },
+    onPlaybackCompleted: () -> Unit = {},
     onPositionChanged: (positionMs: Long, durationMs: Long) -> Unit,
     onSwitchToExo: (positionMs: Long) -> Unit,
     onBack: (positionMs: Long) -> Unit,
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var showControls by remember { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
-    var useHwDec by remember { mutableStateOf(false) } // default SW FFmpeg since user switched to libmpv
+    var useHwDec by remember { mutableStateOf(false) } // Default SW FFmpeg for maximum compatibility
     var isBuffering by remember { mutableStateOf(true) }
     var positionSec by remember { mutableDoubleStateOf((startPositionMs / 1000.0).coerceAtLeast(0.0)) }
     var durationSec by remember { mutableDoubleStateOf(0.0) }
     var isSeeking by remember { mutableStateOf(false) }
     var seekFraction by remember { mutableStateOf(0f) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    var showAudioDialog by remember { mutableStateOf(false) }
+    var showSubDialog by remember { mutableStateOf(false) }
+    var showEpisodesDialog by remember { mutableStateOf(false) }
+    var audioTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
+    var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
+
+    var showNextOverlay by remember { mutableStateOf(false) }
+    var nextCountdown by remember { mutableIntStateOf(5) }
+    var completionReported by remember(url) { mutableStateOf(false) }
+
+    var gestureHudLabel by remember { mutableStateOf<String?>(null) }
+    var gestureHudIsBrightness by remember { mutableStateOf(true) }
+    var doubleTapSeekBadge by remember { mutableStateOf<String?>(null) }
+    var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val focusRequester = remember { FocusRequester() }
+    val playPauseFocus = remember { FocusRequester() }
 
     val mpv = remember(context) {
         runCatching {
@@ -99,8 +170,7 @@ fun MpvPlayerOverlay(
             instance.setOptionString("force-window", "yes")
             instance.setOptionString("subs-with-matching-audio", "no")
             instance.setOptionString("ytdl", "no")
-            // Do NOT pass Authorization via http-header-fields: mpv splits on ',' and MediaBrowser contains commas.
-            // Pass only X-Emby-Token (plus ?api_key= already in the URL).
+            // Never pass Authorization with commas: mpv splits http-header-fields on ','
             if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
                 instance.setOptionString("http-header-fields", "X-Emby-Token: $token")
             }
@@ -113,6 +183,33 @@ fun MpvPlayerOverlay(
 
     var surfaceAttached by remember { mutableStateOf(false) }
 
+    fun refreshTracks() {
+        val instance = mpv ?: return
+        runCatching {
+            val count = instance.getPropertyInt("track-list/count") ?: 0
+            val audios = mutableListOf<MpvTrack>()
+            val subs = mutableListOf<MpvTrack>()
+            for (i in 0 until count) {
+                val type = instance.getPropertyString("track-list/$i/type") ?: continue
+                val id = instance.getPropertyInt("track-list/$i/id") ?: continue
+                val lang = instance.getPropertyString("track-list/$i/lang").orEmpty()
+                val titleProp = instance.getPropertyString("track-list/$i/title").orEmpty()
+                val selected = instance.getPropertyBoolean("track-list/$i/selected") ?: false
+                val label = listOfNotNull(
+                    titleProp.takeIf { it.isNotBlank() },
+                    lang.uppercase().takeIf { it.isNotBlank() },
+                ).joinToString(" • ").ifBlank { "Pista $id" }
+                val track = MpvTrack(id = id, type = type, label = label, language = lang, selected = selected)
+                when (type) {
+                    "audio" -> audios.add(track)
+                    "sub" -> subs.add(track)
+                }
+            }
+            audioTracks = audios
+            subTracks = subs
+        }
+    }
+
     DisposableEffect(mpv) {
         onDispose {
             runCatching { mpv?.command(arrayOf("stop")) }
@@ -123,14 +220,26 @@ fun MpvPlayerOverlay(
 
     LaunchedEffect(mpv, surfaceAttached, url) {
         if (mpv != null && surfaceAttached) {
+            completionReported = false
+            showNextOverlay = false
             runCatching {
+                if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                    mpv.setOptionString("http-header-fields", "X-Emby-Token: $token")
+                }
                 val startSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
                 if (startSec > 1.0) {
                     mpv.setOptionString("start", startSec.toString())
+                } else {
+                    mpv.setOptionString("start", "none")
                 }
                 mpv.setPropertyString("hwdec", if (useHwDec) "mediacodec-copy" else "no")
                 mpv.command(arrayOf("loadfile", url, "replace"))
                 mpv.setPropertyBoolean("pause", false)
+                onPlaybackStarted(startPositionMs)
+                // Attach external/offline subtitles once file is queued
+                externalSubtitleUrls.forEach { subUrl ->
+                    runCatching { mpv.command(arrayOf("sub-add", subUrl, "auto")) }
+                }
             }.onFailure {
                 errorMsg = it.localizedMessage ?: "Error al cargar el vídeo en libmpv"
             }
@@ -145,8 +254,16 @@ fun MpvPlayerOverlay(
         }
     }
 
-    // Poll playback state from libmpv
-    LaunchedEffect(mpv) {
+    LaunchedEffect(doubleTapSeekBadge) {
+        if (doubleTapSeekBadge != null) {
+            delay(750)
+            doubleTapSeekBadge = null
+        }
+    }
+
+    // Poll playback state from libmpv + report progress to Jellyfin every ~10s
+    LaunchedEffect(mpv, url) {
+        var tick = 0
         while (mpv != null) {
             delay(500)
             runCatching {
@@ -154,19 +271,55 @@ fun MpvPlayerOverlay(
                 val dur = mpv.getPropertyDouble("duration")
                 val paused = mpv.getPropertyBoolean("pause") ?: false
                 val buffering = mpv.getPropertyBoolean("paused-for-cache") ?: false
+                val eof = mpv.getPropertyBoolean("eof-reached") ?: false
                 if (!isSeeking && pos != null) positionSec = pos.coerceAtLeast(0.0)
                 if (dur != null && dur > 0.0) durationSec = dur
                 isPaused = paused
                 isBuffering = buffering || (dur == null && errorMsg == null)
-                onPositionChanged((positionSec * 1000).toLong(), (durationSec * 1000).toLong())
+                val posMs = (positionSec * 1000).toLong()
+                val durMs = (durationSec * 1000).toLong()
+                onPositionChanged(posMs, durMs)
+
+                tick++
+                if (tick % 20 == 0 && dur != null && dur > 0.0) {
+                    onProgressReport(posMs, durMs, paused)
+                }
+                if ((eof || (durMs > 0L && posMs >= (durMs * 0.96).toLong())) && !completionReported && durMs > 0L) {
+                    completionReported = true
+                    onPlaybackCompleted()
+                    if (eof && nextEpisode != null) {
+                        nextCountdown = 5
+                        showNextOverlay = true
+                        showControls = false
+                    }
+                }
             }
         }
     }
 
-    LaunchedEffect(showControls, isPaused, isSeeking) {
-        if (showControls && !isPaused && !isSeeking) {
+    // Auto-next countdown
+    LaunchedEffect(showNextOverlay, nextEpisode?.id) {
+        if (showNextOverlay && nextEpisode != null) {
+            while (nextCountdown > 0) {
+                delay(1_000)
+                nextCountdown--
+            }
+            showNextOverlay = false
+            onSelectEpisode(nextEpisode)
+        }
+    }
+
+    LaunchedEffect(showControls, isPaused, isSeeking, showAudioDialog, showSubDialog, showEpisodesDialog, lastInteractionMs) {
+        if (showControls && !isPaused && !isSeeking && !showAudioDialog && !showSubDialog && !showEpisodesDialog) {
             delay(4_500)
             showControls = false
+        }
+    }
+
+    LaunchedEffect(showControls) {
+        delay(60)
+        runCatching {
+            if (showControls) playPauseFocus.requestFocus() else focusRequester.requestFocus()
         }
     }
 
@@ -174,10 +327,61 @@ fun MpvPlayerOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(focusRequester)
+            .focusable()
+            .onPreviewKeyEvent { keyEvent ->
+                if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                lastInteractionMs = System.currentTimeMillis()
+                when (keyEvent.nativeKeyEvent.keyCode) {
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+                    KeyEvent.KEYCODE_SPACE -> {
+                        val next = !isPaused
+                        runCatching { mpv?.setPropertyBoolean("pause", next) }
+                        isPaused = next
+                        showControls = true
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                        runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) }
+                        doubleTapSeekBadge = "-10 s"
+                        true
+                    }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                        runCatching { mpv?.command(arrayOf("seek", "10", "relative")) }
+                        doubleTapSeekBadge = "+10 s"
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,
+                    KeyEvent.KEYCODE_ENTER -> {
+                        if (!showControls && !showNextOverlay) {
+                            showControls = true
+                            true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        if (!showControls) {
+                            runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) }
+                            doubleTapSeekBadge = "-10 s"
+                            true
+                        } else false
+                    }
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if (!showControls) {
+                            runCatching { mpv?.command(arrayOf("seek", "10", "relative")) }
+                            doubleTapSeekBadge = "+10 s"
+                            true
+                        } else false
+                    }
+                    else -> false
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-            ) { showControls = !showControls },
+            ) {
+                lastInteractionMs = System.currentTimeMillis()
+                showControls = !showControls
+            },
     ) {
         AndroidView(
             factory = { ctx ->
@@ -239,6 +443,45 @@ fun MpvPlayerOverlay(
             }
         }
 
+        AnimatedVisibility(
+            visible = doubleTapSeekBadge != null,
+            enter = fadeIn() + scaleIn(initialScale = 0.85f),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.Center),
+        ) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(JellyfinColors.Glass)
+                    .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
+                    .padding(horizontal = 20.dp, vertical = 10.dp),
+            ) {
+                Text(doubleTapSeekBadge.orEmpty(), color = Color.White, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        gestureHudLabel?.let { label ->
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 64.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(JellyfinColors.Glass)
+                    .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = if (gestureHudIsBrightness) Icons.Rounded.BrightnessMedium else Icons.AutoMirrored.Rounded.VolumeUp,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(label, color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
         errorMsg?.let { msg ->
             Column(
                 modifier = Modifier
@@ -263,6 +506,95 @@ fun MpvPlayerOverlay(
                 ) {
                     Text("Volver a ExoPlayer", color = Color.White, style = MaterialTheme.typography.labelLarge)
                 }
+            }
+        }
+
+        // Touch gestures when controls are hidden
+        if (!showControls && errorMsg == null && !showNextOverlay) {
+            val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+            val maxVol = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+            Row(modifier = Modifier.fillMaxSize()) {
+                Box(
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = {
+                                    lastInteractionMs = System.currentTimeMillis()
+                                    showControls = true
+                                },
+                                onDoubleTap = {
+                                    runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) }
+                                    doubleTapSeekBadge = "-10 s"
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { gestureHudLabel = null },
+                                onDragCancel = { gestureHudLabel = null },
+                                onVerticalDrag = { _, dragAmount ->
+                                    val win = context.findActivity()?.window ?: return@detectVerticalDragGestures
+                                    val cur = if (win.attributes.screenBrightness < 0f) 0.5f else win.attributes.screenBrightness
+                                    val next = (cur - dragAmount / 700f).coerceIn(0.05f, 1f)
+                                    val lp = win.attributes
+                                    lp.screenBrightness = next
+                                    win.attributes = lp
+                                    gestureHudIsBrightness = true
+                                    gestureHudLabel = "${(next * 100).roundToInt()}%"
+                                },
+                            )
+                        },
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(0.3f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onTap = {
+                                lastInteractionMs = System.currentTimeMillis()
+                                showControls = true
+                            })
+                        },
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(0.35f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(
+                                onTap = {
+                                    lastInteractionMs = System.currentTimeMillis()
+                                    showControls = true
+                                },
+                                onDoubleTap = {
+                                    runCatching { mpv?.command(arrayOf("seek", "10", "relative")) }
+                                    doubleTapSeekBadge = "+10 s"
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            var accum = 0f
+                            detectVerticalDragGestures(
+                                onDragStart = { accum = 0f },
+                                onDragEnd = { gestureHudLabel = null },
+                                onDragCancel = { gestureHudLabel = null },
+                                onVerticalDrag = { _, dragAmount ->
+                                    accum -= dragAmount
+                                    if (abs(accum) > 45f) {
+                                        val delta = if (accum > 0) 1 else -1
+                                        accum = 0f
+                                        val cur = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                                        val next = (cur + delta).coerceIn(0, maxVol)
+                                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, next, 0)
+                                        gestureHudIsBrightness = false
+                                        gestureHudLabel = "${next * 100 / maxVol}%"
+                                    }
+                                },
+                            )
+                        },
+                )
             }
         }
 
@@ -294,18 +626,15 @@ fun MpvPlayerOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    IconButton(
-                        onClick = { onBack((positionSec * 1000).toLong()) },
+                    Box(
                         modifier = Modifier
                             .size(40.dp)
+                            .tvFocusable(shape = CircleShape, onClick = { onBack((positionSec * 1000).toLong()) })
                             .clip(CircleShape)
                             .background(JellyfinColors.Glass),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Volver",
-                            tint = Color.White,
-                        )
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = Color.White)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -344,7 +673,6 @@ fun MpvPlayerOverlay(
                             )
                         }
                     }
-                    // HW / SW toggle for libmpv
                     Box(
                         modifier = Modifier
                             .tvFocusable(shape = RoundedCornerShape(50), onClick = { useHwDec = !useHwDec })
@@ -353,13 +681,8 @@ fun MpvPlayerOverlay(
                             .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
-                        Text(
-                            text = if (useHwDec) "HW" else "SW",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
+                        Text(if (useHwDec) "HW" else "SW", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
-                    // Switch back to ExoPlayer
                     Box(
                         modifier = Modifier
                             .tvFocusable(
@@ -371,11 +694,7 @@ fun MpvPlayerOverlay(
                             .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                     ) {
-                        Text(
-                            text = "ExoPlayer",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
+                        Text("ExoPlayer", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                     }
                 }
 
@@ -385,28 +704,29 @@ fun MpvPlayerOverlay(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(28.dp),
                 ) {
-                    IconButton(
-                        onClick = { runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) } },
+                    Box(
                         modifier = Modifier
                             .size(52.dp)
+                            .tvFocusable(shape = CircleShape, onClick = { runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) } })
                             .clip(CircleShape)
                             .background(JellyfinColors.Glass)
                             .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
-                    IconButton(
-                        onClick = {
-                            runCatching {
-                                val next = !isPaused
-                                mpv?.setPropertyBoolean("pause", next)
-                                isPaused = next
-                            }
-                        },
+                    Box(
                         modifier = Modifier
                             .size(68.dp)
+                            .focusRequester(playPauseFocus)
+                            .tvFocusable(shape = CircleShape, onClick = {
+                                val next = !isPaused
+                                runCatching { mpv?.setPropertyBoolean("pause", next) }
+                                isPaused = next
+                            })
                             .clip(CircleShape)
                             .background(Color.White),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
@@ -415,64 +735,291 @@ fun MpvPlayerOverlay(
                             modifier = Modifier.size(38.dp),
                         )
                     }
-                    IconButton(
-                        onClick = { runCatching { mpv?.command(arrayOf("seek", "10", "relative")) } },
+                    Box(
                         modifier = Modifier
                             .size(52.dp)
+                            .tvFocusable(shape = CircleShape, onClick = { runCatching { mpv?.command(arrayOf("seek", "10", "relative")) } })
                             .clip(CircleShape)
                             .background(JellyfinColors.Glass)
                             .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
+                        contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                 }
 
-                // Bottom seekbar
+                // Bottom bar: seekbar + episode/track buttons
                 val currentPosMs = (positionSec * 1000).toLong()
                 val totalDurMs = (durationSec * 1000).toLong()
-                val progress = if (isSeeking) {
-                    seekFraction
-                } else if (durationSec > 0.0) {
-                    (positionSec / durationSec).toFloat().coerceIn(0f, 1f)
-                } else 0f
+                val progress = if (isSeeking) seekFraction else if (durationSec > 0.0) (positionSec / durationSec).toFloat().coerceIn(0f, 1f) else 0f
 
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
                 ) {
-                    Text(
-                        text = UrlUtils.formatDurationMs(if (isSeeking) (totalDurMs * seekFraction).toLong() else currentPosMs),
-                        style = MaterialTheme.typography.labelMedium.copy(color = Color.White),
-                    )
-                    Slider(
-                        value = progress,
-                        onValueChange = {
-                            isSeeking = true
-                            seekFraction = it
-                        },
-                        onValueChangeFinished = {
-                            val targetSec = durationSec * seekFraction
-                            runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
-                            positionSec = targetSec
-                            isSeeking = false
-                        },
-                        colors = SliderDefaults.colors(
-                            thumbColor = Color.White,
-                            activeTrackColor = JellyfinColors.Primary,
-                            inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                        ),
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = if (totalDurMs > 0) "-${UrlUtils.formatDurationMs((totalDurMs - currentPosMs).coerceAtLeast(0L))}" else "--:--",
-                        style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.85f)),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = UrlUtils.formatDurationMs(if (isSeeking) (totalDurMs * seekFraction).toLong() else currentPosMs),
+                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White),
+                        )
+                        Slider(
+                            value = progress,
+                            onValueChange = {
+                                isSeeking = true
+                                seekFraction = it
+                            },
+                            onValueChangeFinished = {
+                                val targetSec = durationSec * seekFraction
+                                runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                                positionSec = targetSec
+                                isSeeking = false
+                            },
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = JellyfinColors.Primary,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                            ),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Text(
+                            text = if (totalDurMs > 0) "-${UrlUtils.formatDurationMs((totalDurMs - currentPosMs).coerceAtLeast(0L))}" else "--:--",
+                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.85f)),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (previousEpisode != null) {
+                            MpvActionChip(Icons.Rounded.SkipPrevious, "Anterior") { onSelectEpisode(previousEpisode) }
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        if (seasonEpisodes.isNotEmpty()) {
+                            MpvActionChip(Icons.Rounded.VideoLibrary, "Episodios") { showEpisodesDialog = true }
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        if (nextEpisode != null) {
+                            MpvActionChip(Icons.Rounded.SkipNext, "Siguiente") { onSelectEpisode(nextEpisode) }
+                            Spacer(modifier = Modifier.width(8.dp))
+                        }
+                        MpvActionChip(Icons.Rounded.Audiotrack, "Audio") {
+                            refreshTracks()
+                            showAudioDialog = true
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        MpvActionChip(Icons.Rounded.Subtitles, "Subtítulos") {
+                            refreshTracks()
+                            showSubDialog = true
+                        }
+                    }
                 }
             }
         }
+
+        // Auto-next overlay
+        AnimatedVisibility(
+            visible = showNextOverlay && nextEpisode != null,
+            enter = fadeIn() + slideInVertically { it / 3 },
+            exit = fadeOut() + slideOutVertically { it / 3 },
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 28.dp, bottom = 28.dp),
+        ) {
+            val next = nextEpisode ?: return@AnimatedVisibility
+            Column(
+                modifier = Modifier
+                    .width(290.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(JellyfinColors.Glass)
+                    .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(16.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("Siguiente episodio en ${nextCountdown}s", color = JellyfinColors.PrimaryLight, fontWeight = FontWeight.Bold)
+                Text(next.name, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = {
+                                showNextOverlay = false
+                                onSelectEpisode(next)
+                            })
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White)
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) { Text("Reproducir ya", color = Color.Black, fontWeight = FontWeight.Bold, fontSize = 12.sp) }
+                    Box(
+                        modifier = Modifier
+                            .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = { showNextOverlay = false })
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) { Text("Cancelar", color = Color.White, fontSize = 12.sp) }
+                }
+            }
+        }
+
+        if (showAudioDialog) {
+            MpvTrackDialog(
+                title = "Pista de audio",
+                tracks = audioTracks,
+                allowDisable = false,
+                onSelect = { id ->
+                    runCatching { mpv?.setPropertyInt("aid", id) }
+                    showAudioDialog = false
+                },
+                onDisable = {},
+                onDismiss = { showAudioDialog = false },
+            )
+        }
+        if (showSubDialog) {
+            MpvTrackDialog(
+                title = "Subtítulos",
+                tracks = subTracks,
+                allowDisable = true,
+                onSelect = { id ->
+                    runCatching { mpv?.setPropertyInt("sid", id) }
+                    showSubDialog = false
+                },
+                onDisable = {
+                    runCatching { mpv?.setPropertyString("sid", "no") }
+                    showSubDialog = false
+                },
+                onDismiss = { showSubDialog = false },
+            )
+        }
+        if (showEpisodesDialog) {
+            AlertDialog(
+                onDismissRequest = { showEpisodesDialog = false },
+                containerColor = JellyfinColors.Surface,
+                title = { Text("Episodios", color = Color.White) },
+                text = {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.height(260.dp),
+                    ) {
+                        items(seasonEpisodes, key = { it.id }) { ep ->
+                            val isCurrent = ep.id == activeItemId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isCurrent) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                    .clickable {
+                                        showEpisodesDialog = false
+                                        onSelectEpisode(ep)
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${ep.indexNumber ?: ""}. ${ep.name}",
+                                    color = if (isCurrent) JellyfinColors.PrimaryLight else Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                if (isCurrent) {
+                                    Icon(Icons.Rounded.Check, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showEpisodesDialog = false }) {
+                        Text("Cerrar", color = JellyfinColors.PrimaryLight)
+                    }
+                },
+            )
+        }
     }
+}
+
+@Composable
+private fun MpvActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick)
+            .clip(RoundedCornerShape(10.dp))
+            .background(JellyfinColors.Glass)
+            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
+        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun MpvTrackDialog(
+    title: String,
+    tracks: List<MpvTrack>,
+    allowDisable: Boolean,
+    onSelect: (Int) -> Unit,
+    onDisable: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = JellyfinColors.Surface,
+        title = { Text(title, color = Color.White) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (allowDisable) {
+                    val noneSelected = tracks.none { it.selected }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (noneSelected) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                            .clickable { onDisable() }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Desactivados", color = if (noneSelected) JellyfinColors.PrimaryLight else Color.White, modifier = Modifier.weight(1f))
+                        if (noneSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(16.dp))
+                    }
+                }
+                if (tracks.isEmpty()) {
+                    Text("No hay pistas disponibles", color = JellyfinColors.Muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    tracks.forEach { t ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (t.selected) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                .clickable { onSelect(t.id) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(t.label, color = if (t.selected) JellyfinColors.PrimaryLight else Color.White, modifier = Modifier.weight(1f))
+                            if (t.selected) Icon(Icons.Rounded.Check, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cerrar", color = JellyfinColors.PrimaryLight)
+            }
+        },
+    )
 }

@@ -335,6 +335,29 @@ fun TvDetailScreen(
                             ),
                         )
                     }
+                    if (episodes.any { it.userData?.played != true }) {
+                        item(key = "tv_mark_season_played") {
+                            FilterChip(
+                                selected = false,
+                                onClick = {
+                                    scope.launch {
+                                        episodes.filter { it.userData?.played != true }.forEach { ep ->
+                                            repository.setPlayed(ep.id, true)
+                                        }
+                                        val seasonId = selectedSeasonId
+                                        if (seasonId != null) {
+                                            episodes = repository.getEpisodes(detail.id, seasonId).getOrDefault(episodes)
+                                        }
+                                    }
+                                },
+                                label = { Text("Marcar temp. vista") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = JellyfinColors.SurfaceElevated,
+                                    labelColor = JellyfinColors.Success,
+                                ),
+                            )
+                        }
+                    }
                 }
             }
 

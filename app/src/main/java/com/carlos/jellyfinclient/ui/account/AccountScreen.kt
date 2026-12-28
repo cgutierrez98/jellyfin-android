@@ -127,7 +127,17 @@ fun AccountScreen(
             }
         }
 
-        // Connection details card
+        // Connection details card + live LAN/Tailscale badge & latency ping
+        var pingStatus by remember { mutableStateOf<String?>(null) }
+        var pinging by remember { mutableStateOf(false) }
+        val isTailscale = session.serverUrl.contains("://100.") || session.serverUrl.contains(".ts.net", ignoreCase = true)
+        val isLan = session.serverUrl.contains("://192.168.") || session.serverUrl.contains("://10.") || session.serverUrl.contains("://172.")
+        val networkLabel = when {
+            isTailscale -> "Tailscale"
+            isLan -> "Red local (LAN)"
+            else -> "Externa"
+        }
+
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -135,9 +145,46 @@ fun AccountScreen(
                 .background(JellyfinColors.Surface)
                 .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp)),
         ) {
-            InfoRow(icon = Icons.Rounded.Dns, label = "Servidor activo", value = session.serverUrl)
+            InfoRow(icon = Icons.Rounded.Dns, label = "Servidor activo • $networkLabel", value = session.serverUrl)
             HorizontalDivider(color = JellyfinColors.Border, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
             InfoRow(icon = Icons.Rounded.PhoneAndroid, label = "ID de dispositivo", value = session.deviceId)
+            HorizontalDivider(color = JellyfinColors.Border, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = pingStatus ?: "Pulsa para comprobar latencia",
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = when {
+                            pingStatus?.startsWith("OK") == true -> JellyfinColors.Success
+                            pingStatus?.startsWith("Error") == true -> JellyfinColors.Error
+                            else -> JellyfinColors.Muted
+                        }
+                    ),
+                    modifier = Modifier.weight(1f),
+                )
+                Button(
+                    onClick = {
+                        pinging = true
+                        pingStatus = "Probando..."
+                        scope.launch {
+                            repository.pingServer(session.serverUrl)
+                                .onSuccess { ms -> pingStatus = "OK • $networkLabel • ${ms} ms" }
+                                .onFailure { err -> pingStatus = "Error: ${err.localizedMessage ?: "sin respuesta"}" }
+                            pinging = false
+                        }
+                    },
+                    enabled = !pinging,
+                    colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                    shape = RoundedCornerShape(10.dp),
+                ) {
+                    Text(if (pinging) "..." else "Probar", color = Color.White)
+                }
+            }
         }
 
         // Dual URL (Local + Tailscale/External)
@@ -354,6 +401,76 @@ fun AccountScreen(
             )
         }
 
+        // Default player engine toggle (ExoPlayer vs libmpv)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.savePreferMpv(!session.preferMpv) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Usar libmpv por defecto", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Abre vídeos directamente con FFmpeg/libmpv (Hi10P, MKV difíciles, ASS). Desactivado usa ExoPlayer.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.preferMpv,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.savePreferMpv(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
+        // Auto-delete completed offline downloads toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.saveAutoDeleteWatchedDownloads(!session.autoDeleteWatchedDownloads) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Borrar descarga al terminar de ver", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Elimina automáticamente el archivo offline cuando terminas una película o episodio.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.autoDeleteWatchedDownloads,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.saveAutoDeleteWatchedDownloads(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
         // Allow metered/mobile-data downloads toggle
         Row(
             modifier = Modifier
@@ -538,6 +655,12 @@ fun AccountScreen(
                     text = "Nueva versión disponible: v${pending.versionName}",
                     style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success, fontWeight = FontWeight.SemiBold),
                 )
+                if (pending.notes.isNotBlank()) {
+                    Text(
+                        text = pending.notes.trim().take(500),
+                        style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Muted),
+                    )
+                }
                 if (downloadingUpdate) {
                     LinearProgressIndicator(
                         progress = { (updateProgress / 100f).coerceIn(0f, 1f) },

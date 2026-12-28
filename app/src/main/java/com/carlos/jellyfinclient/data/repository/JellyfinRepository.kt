@@ -292,6 +292,34 @@ class JellyfinRepository(
         sessionStore.saveAllowMeteredDownloads(allow)
     }
 
+    suspend fun savePreferMpv(preferMpv: Boolean) {
+        sessionStore.savePreferMpv(preferMpv)
+    }
+
+    suspend fun saveAutoDeleteWatchedDownloads(autoDelete: Boolean) {
+        sessionStore.saveAutoDeleteWatchedDownloads(autoDelete)
+    }
+
+    /** Measures round-trip HTTP latency in milliseconds against /System/Info/Public. */
+    suspend fun pingServer(rawUrl: String): Result<Long> = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val base = UrlUtils.normalizeServerUrl(rawUrl)
+            require(base.isNotBlank()) { "URL vacía" }
+            val pingClient = OkHttpClient.Builder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .build()
+            val req = okhttp3.Request.Builder()
+                .url("$base/System/Info/Public")
+                .build()
+            val start = System.currentTimeMillis()
+            pingClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("HTTP ${resp.code}")
+                (System.currentTimeMillis() - start).coerceAtLeast(1L)
+            }
+        }
+    }
+
     suspend fun reportPlaybackStart(itemId: String, mediaSourceId: String?, positionMs: Long, isDirectPlay: Boolean) {
         runCatching {
             val (_, api) = requireSessionAndApi()

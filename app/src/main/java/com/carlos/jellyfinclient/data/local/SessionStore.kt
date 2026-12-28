@@ -28,6 +28,8 @@ data class JellyfinSession(
     val subtitleScale: Float = 1.0f,
     val subtitleBackground: Boolean = true,
     val allowMeteredDownloads: Boolean = false,
+    val preferMpv: Boolean = false,
+    val autoDeleteWatchedDownloads: Boolean = false,
 )
 
 class SessionStore(private val context: Context) {
@@ -44,6 +46,8 @@ class SessionStore(private val context: Context) {
         val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
         val SUBTITLE_BACKGROUND = booleanPreferencesKey("subtitle_background")
         val ALLOW_METERED_DOWNLOADS = booleanPreferencesKey("allow_metered_downloads")
+        val PREFER_MPV = booleanPreferencesKey("prefer_mpv")
+        val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
     }
 
     val sessionFlow: Flow<JellyfinSession?> = context.dataStore.data.map { prefs ->
@@ -67,6 +71,8 @@ class SessionStore(private val context: Context) {
                 subtitleScale = prefs[Keys.SUBTITLE_SCALE] ?: 1.0f,
                 subtitleBackground = prefs[Keys.SUBTITLE_BACKGROUND] ?: true,
                 allowMeteredDownloads = prefs[Keys.ALLOW_METERED_DOWNLOADS] ?: false,
+                preferMpv = prefs[Keys.PREFER_MPV] ?: false,
+                autoDeleteWatchedDownloads = prefs[Keys.AUTO_DELETE_WATCHED_DOWNLOADS] ?: false,
             )
         }
     }
@@ -135,6 +141,18 @@ class SessionStore(private val context: Context) {
     suspend fun saveAllowMeteredDownloads(allow: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ALLOW_METERED_DOWNLOADS] = allow
+        }
+    }
+
+    suspend fun savePreferMpv(preferMpv: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFER_MPV] = preferMpv
+        }
+    }
+
+    suspend fun saveAutoDeleteWatchedDownloads(autoDelete: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.AUTO_DELETE_WATCHED_DOWNLOADS] = autoDelete
         }
     }
 

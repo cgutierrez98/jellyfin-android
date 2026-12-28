@@ -61,6 +61,7 @@ fun TvAccountScreen(
     var checkingUpdate by remember { mutableStateOf(false) }
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
+    var pingStatus by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -128,6 +129,25 @@ fun TvAccountScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .height(42.dp)
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                            pingStatus = "Probando conexión..."
+                            scope.launch {
+                                repository.pingServer(session.serverUrl)
+                                    .onSuccess { ms -> pingStatus = "Conexión OK • ${ms} ms" }
+                                    .onFailure { err -> pingStatus = "Error: ${err.localizedMessage ?: "sin respuesta"}" }
+                            }
+                        })
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(JellyfinColors.SurfaceElevated)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(pingStatus ?: "Probar latencia del servidor", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
                         .height(44.dp)
                         .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
                             val pending = availableUpdate
@@ -176,6 +196,12 @@ fun TvAccountScreen(
                 updateMessage?.let {
                     Text(text = it, style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Muted))
                 }
+                availableUpdate?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                    Text(
+                        text = notes.trim().take(300),
+                        style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Muted),
+                    )
+                }
 
                 Row(
                     modifier = Modifier
@@ -220,6 +246,27 @@ fun TvAccountScreen(
                     Switch(
                         checked = session.preferHls,
                         onCheckedChange = { scope.launch { repository.savePreferHls(it) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = JellyfinColors.Primary),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                            scope.launch { repository.savePreferMpv(!session.preferMpv) }
+                        })
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Usar libmpv por defecto", style = MaterialTheme.typography.titleMedium)
+                        Text("Motor FFmpeg/MPV para MKV difíciles o Hi10P.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = session.preferMpv,
+                        onCheckedChange = { scope.launch { repository.savePreferMpv(it) } },
                         colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = JellyfinColors.Primary),
                     )
                 }

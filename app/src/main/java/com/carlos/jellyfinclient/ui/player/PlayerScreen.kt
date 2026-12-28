@@ -144,7 +144,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-private fun Context.findActivity(): Activity? {
+internal fun Context.findActivity(): Activity? {
     var ctx: Context? = this
     while (ctx is ContextWrapper) {
         if (ctx is Activity) return ctx
@@ -208,7 +208,7 @@ fun PlayerScreen(
     var lastPreparedItemId by remember { mutableStateOf<String?>(null) }
     var useDirectPlay by remember { mutableStateOf(!session.preferHls) }
     var useSoftwareDecoder by remember { mutableStateOf(false) }
-    var useMpv by remember { mutableStateOf(false) }
+    var useMpv by remember { mutableStateOf(session.preferMpv) }
     var showSlowBufferHint by remember { mutableStateOf(false) }
     var hlsBitrateIndex by remember { mutableIntStateOf(2) }
     var speedIndex by remember { mutableIntStateOf(1) }
@@ -397,6 +397,9 @@ fun PlayerScreen(
                     errorMessage = null
                 } else if (playbackState == Player.STATE_ENDED) {
                     isBuffering = false
+                    if (isPlayingOffline && session.autoDeleteWatchedDownloads) {
+                        offlineDownloads.deleteDownload(activeItemId)
+                    }
                     if (nextEpisode != null) {
                         nextCountdown = 5
                         showNextOverlay = true
@@ -737,22 +740,80 @@ fun PlayerScreen(
 
     if (useMpv) {
         val localFile = offlineDownloads.getLocalFileIfExists(activeItemId)
+        val offlineEntry = offlineDownloads.getEntry(activeItemId)
+        val isLocal = localFile != null
         val mpvUrl = localFile?.absolutePath ?: UrlUtils.buildDirectPlayUrl(
             serverUrl = session.serverUrl,
             itemId = activeItemId,
             accessToken = session.accessToken,
             mediaSourceId = mediaSourceId,
         )
+        val mpvSubs = if (isLocal) {
+            offlineEntry?.subtitles
+                ?.filter { java.io.File(it.filePath).exists() && java.io.File(it.filePath).length() > 0L }
+                ?.map { it.filePath }
+                .orEmpty()
+        } else {
+            val sourceId = mediaSourceId
+            if (sourceId != null) {
+                externalSubtitles.map { stream ->
+                    val format = when (stream.codec?.lowercase()) {
+                        "subrip", "srt" -> "srt"
+                        "ass", "ssa" -> "ass"
+                        else -> "vtt"
+                    }
+                    UrlUtils.buildSubtitleUrl(
+                        serverUrl = session.serverUrl,
+                        itemId = activeItemId,
+                        mediaSourceId = sourceId,
+                        streamIndex = stream.index,
+                        accessToken = session.accessToken,
+                        format = format,
+                    )
+                }
+            } else emptyList()
+        }
         MpvPlayerOverlay(
             url = mpvUrl,
+            externalSubtitleUrls = mpvSubs,
             title = title,
             subtitle = subtitle,
-            authHeader = buildMediaBrowserAuthHeader(
-                deviceId = session.deviceId,
-                token = session.accessToken,
-            ),
             token = session.accessToken,
             startPositionMs = positionMs.coerceAtLeast(activeStartMs),
+            previousEpisode = previousEpisode,
+            nextEpisode = nextEpisode,
+            seasonEpisodes = seasonEpisodesList,
+            activeItemId = activeItemId,
+            onSelectEpisode = { ep ->
+                activeItemId = ep.id
+                activeStartMs = UrlUtils.ticksToMs(ep.userData?.playbackPositionTicks ?: 0L)
+                positionMs = activeStartMs
+                showNextOverlay = false
+            },
+            onPlaybackStarted = { startPos ->
+                if (!isLocal) {
+                    scope.launch {
+                        repository.reportPlaybackStart(activeItemId, mediaSourceId, startPos, isDirectPlay = true)
+                    }
+                }
+            },
+            onProgressReport = { posMs, durMs, paused ->
+                if (isLocal) {
+                    offlineDownloads.updatePlaybackProgress(activeItemId, posMs, durMs)
+                } else {
+                    scope.launch {
+                        repository.reportPlaybackProgress(activeItemId, mediaSourceId, posMs, paused, isDirectPlay = true)
+                    }
+                }
+            },
+            onPlaybackCompleted = {
+                if (isLocal && session.autoDeleteWatchedDownloads) {
+                    offlineDownloads.deleteDownload(activeItemId)
+                }
+                if (!isLocal) {
+                    scope.launch { repository.setPlayed(activeItemId, true) }
+                }
+            },
             onPositionChanged = { pos, dur ->
                 positionMs = pos
                 if (dur > 0L) durationMs = dur
