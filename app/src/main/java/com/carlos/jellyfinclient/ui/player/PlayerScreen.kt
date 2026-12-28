@@ -121,6 +121,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -248,7 +249,9 @@ fun PlayerScreen(
                 )
             )
         val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
-        ExoPlayer.Builder(context)
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
             .setHandleAudioBecomingNoisy(true)
@@ -622,6 +625,10 @@ fun PlayerScreen(
         lastPreparedItemId = activeItemId
         isBuffering = true
         errorMessage = null
+        // Stop and clear previous item so switching Direct Play <-> HLS releases
+        // any stalled/erroring hardware video decoder instance cleanly.
+        exoPlayer.stop()
+        exoPlayer.clearMediaItems()
         exoPlayer.setMediaItem(mediaItem, resumeFrom)
         exoPlayer.prepare()
         exoPlayer.playWhenReady = true
@@ -639,7 +646,7 @@ fun PlayerScreen(
             bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             tick++
-            if (tick % 20 == 0) {
+            if (tick % 20 == 0 && exoPlayer.playbackState == Player.STATE_READY) {
                 val curPos = exoPlayer.currentPosition.coerceAtLeast(0L)
                 val curDur = exoPlayer.duration.coerceAtLeast(0L)
                 if (isPlayingOffline) {
