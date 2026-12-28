@@ -17,3 +17,6 @@
 -dontwarn okhttp3.**
 -dontwarn okio.**
 -dontwarn kotlin.reflect.**
+
+# libmpv JNI callbacks
+-keep class dev.jdtech.mpv.** { *; }

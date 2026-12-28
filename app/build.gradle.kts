@@ -23,12 +23,15 @@ android {
         applicationId = "com.carlos.jellyfinclient"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
+        }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
     }
 
@@ -121,6 +124,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-ui:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
+
+    // libmpv (optional secondary player engine for problematic MKV/Hi10P/ASS/DTS streams)
+    implementation("dev.jdtech.mpv:libmpv:1.0.0")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

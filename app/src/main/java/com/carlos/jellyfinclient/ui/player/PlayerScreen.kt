@@ -208,6 +208,7 @@ fun PlayerScreen(
     var lastPreparedItemId by remember { mutableStateOf<String?>(null) }
     var useDirectPlay by remember { mutableStateOf(!session.preferHls) }
     var useSoftwareDecoder by remember { mutableStateOf(false) }
+    var useMpv by remember { mutableStateOf(false) }
     var showSlowBufferHint by remember { mutableStateOf(false) }
     var hlsBitrateIndex by remember { mutableIntStateOf(2) }
     var speedIndex by remember { mutableIntStateOf(1) }
@@ -561,7 +562,12 @@ fun PlayerScreen(
 
     // Prepare media source whenever item, mode or HLS bitrate changes
     val selectedBitrate = hlsBitrateOptions[hlsBitrateIndex].first
-    LaunchedEffect(exoPlayer, activeItemId, mediaSourceId, useDirectPlay, selectedBitrate) {
+    LaunchedEffect(exoPlayer, activeItemId, mediaSourceId, useDirectPlay, selectedBitrate, useMpv) {
+        if (useMpv) {
+            exoPlayer.pause()
+            exoPlayer.stop()
+            return@LaunchedEffect
+        }
         val localFile = offlineDownloads.getLocalFileIfExists(activeItemId)
         if (localFile != null) {
             isPlayingOffline = true
@@ -729,6 +735,41 @@ fun PlayerScreen(
         }
     }
 
+    if (useMpv) {
+        val localFile = offlineDownloads.getLocalFileIfExists(activeItemId)
+        val mpvUrl = localFile?.absolutePath ?: UrlUtils.buildDirectPlayUrl(
+            serverUrl = session.serverUrl,
+            itemId = activeItemId,
+            accessToken = session.accessToken,
+            mediaSourceId = mediaSourceId,
+        )
+        MpvPlayerOverlay(
+            url = mpvUrl,
+            title = title,
+            subtitle = subtitle,
+            authHeader = buildMediaBrowserAuthHeader(
+                deviceId = session.deviceId,
+                token = session.accessToken,
+            ),
+            token = session.accessToken,
+            startPositionMs = positionMs.coerceAtLeast(activeStartMs),
+            onPositionChanged = { pos, dur ->
+                positionMs = pos
+                if (dur > 0L) durationMs = dur
+            },
+            onSwitchToExo = { resumePos ->
+                activeStartMs = resumePos
+                positionMs = resumePos
+                useMpv = false
+            },
+            onBack = { stopPos ->
+                positionMs = stopPos
+                onBack()
+            },
+        )
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -867,40 +908,19 @@ fun PlayerScreen(
         }
 
         if (isBuffering && errorMessage == null) {
-            Column(
-                modifier = Modifier.align(Alignment.Center),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Box(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .size(58.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.5f)),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(58.dp)
-                        .clip(CircleShape)
-                        .background(Color.Black.copy(alpha = 0.5f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    CircularProgressIndicator(
-                        color = JellyfinColors.PrimaryLight,
-                        strokeWidth = 3.dp,
-                        modifier = Modifier.size(34.dp),
-                    )
-                }
-                if (showSlowBufferHint && !isInPipMode) {
-                    Box(
-                        modifier = Modifier
-                            .tvFocusable(shape = RoundedCornerShape(50), onClick = { useSoftwareDecoder = true })
-                            .clip(RoundedCornerShape(50))
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Text(
-                            text = "¿No arranca? Probar decodificador SW",
-                            color = Color.White,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        )
-                    }
-                }
+                CircularProgressIndicator(
+                    color = JellyfinColors.PrimaryLight,
+                    strokeWidth = 3.dp,
+                    modifier = Modifier.size(34.dp),
+                )
             }
         }
 
@@ -1077,6 +1097,15 @@ fun PlayerScreen(
                                 onClick = {
                                     speedIndex = (speedIndex + 1) % playbackSpeeds.size
                                     exoPlayer.setPlaybackSpeed(playbackSpeeds[speedIndex])
+                                },
+                            )
+                            GlassPillButton(
+                                icon = null,
+                                label = "MPV",
+                                onClick = {
+                                    exoPlayer.pause()
+                                    exoPlayer.stop()
+                                    useMpv = true
                                 },
                             )
                             GlassPillButton(
@@ -1464,6 +1493,53 @@ fun PlayerScreen(
                             )
                         },
                 )
+            }
+        }
+
+        // Keep the SW-decoder hint above the gesture overlay so taps are never swallowed,
+        // and hide it while full controls are visible so it never overlaps the Play/Pause button.
+        if (isBuffering && errorMessage == null && showSlowBufferHint && !showControls && !isInPipMode) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(top = 116.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .tvFocusable(shape = RoundedCornerShape(50), onClick = { useSoftwareDecoder = true })
+                        .clip(RoundedCornerShape(50))
+                        .background(JellyfinColors.Glass)
+                        .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Probar SW",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .tvFocusable(
+                            shape = RoundedCornerShape(50),
+                            onClick = {
+                                exoPlayer.pause()
+                                exoPlayer.stop()
+                                useMpv = true
+                            },
+                        )
+                        .clip(RoundedCornerShape(50))
+                        .background(JellyfinColors.PrimarySoft)
+                        .border(1.dp, JellyfinColors.Primary.copy(alpha = 0.6f), RoundedCornerShape(50))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(
+                        text = "Abrir con MPV",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    )
+                }
             }
         }
 
