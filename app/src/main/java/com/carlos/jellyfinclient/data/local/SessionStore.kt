@@ -1,0 +1,150 @@
+package com.carlos.jellyfinclient.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import java.util.UUID
+
+private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "jellyfin_session")
+
+data class JellyfinSession(
+    val serverUrl: String,
+    val accessToken: String,
+    val userId: String,
+    val userName: String,
+    val deviceId: String,
+    val fallbackServerUrl: String = "",
+    val preferredAudioLang: String = "",
+    val preferredSubtitleLang: String = "",
+    val preferHls: Boolean = false,
+    val subtitleScale: Float = 1.0f,
+    val subtitleBackground: Boolean = true,
+    val allowMeteredDownloads: Boolean = false,
+)
+
+class SessionStore(private val context: Context) {
+    private object Keys {
+        val SERVER_URL = stringPreferencesKey("server_url")
+        val FALLBACK_SERVER_URL = stringPreferencesKey("fallback_server_url")
+        val ACCESS_TOKEN = stringPreferencesKey("access_token")
+        val USER_ID = stringPreferencesKey("user_id")
+        val USER_NAME = stringPreferencesKey("user_name")
+        val DEVICE_ID = stringPreferencesKey("device_id")
+        val PREFERRED_AUDIO_LANG = stringPreferencesKey("preferred_audio_lang")
+        val PREFERRED_SUBTITLE_LANG = stringPreferencesKey("preferred_subtitle_lang")
+        val PREFER_HLS = booleanPreferencesKey("prefer_hls")
+        val SUBTITLE_SCALE = floatPreferencesKey("subtitle_scale")
+        val SUBTITLE_BACKGROUND = booleanPreferencesKey("subtitle_background")
+        val ALLOW_METERED_DOWNLOADS = booleanPreferencesKey("allow_metered_downloads")
+    }
+
+    val sessionFlow: Flow<JellyfinSession?> = context.dataStore.data.map { prefs ->
+        val serverUrl = prefs[Keys.SERVER_URL]
+        val token = prefs[Keys.ACCESS_TOKEN]
+        val userId = prefs[Keys.USER_ID]
+        val deviceId = prefs[Keys.DEVICE_ID]
+        if (serverUrl.isNullOrBlank() || token.isNullOrBlank() || userId.isNullOrBlank() || deviceId.isNullOrBlank()) {
+            null
+        } else {
+            JellyfinSession(
+                serverUrl = serverUrl,
+                accessToken = token,
+                userId = userId,
+                userName = prefs[Keys.USER_NAME].orEmpty(),
+                deviceId = deviceId,
+                fallbackServerUrl = prefs[Keys.FALLBACK_SERVER_URL].orEmpty(),
+                preferredAudioLang = prefs[Keys.PREFERRED_AUDIO_LANG].orEmpty(),
+                preferredSubtitleLang = prefs[Keys.PREFERRED_SUBTITLE_LANG].orEmpty(),
+                preferHls = prefs[Keys.PREFER_HLS] ?: false,
+                subtitleScale = prefs[Keys.SUBTITLE_SCALE] ?: 1.0f,
+                subtitleBackground = prefs[Keys.SUBTITLE_BACKGROUND] ?: true,
+                allowMeteredDownloads = prefs[Keys.ALLOW_METERED_DOWNLOADS] ?: false,
+            )
+        }
+    }
+
+    suspend fun getOrCreateDeviceId(): String {
+        val current = context.dataStore.data.first()[Keys.DEVICE_ID]
+        if (!current.isNullOrBlank()) return current
+        val created = "android-${UUID.randomUUID()}"
+        context.dataStore.edit { it[Keys.DEVICE_ID] = created }
+        return created
+    }
+
+    suspend fun saveSession(session: JellyfinSession) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SERVER_URL] = session.serverUrl
+            prefs[Keys.ACCESS_TOKEN] = session.accessToken
+            prefs[Keys.USER_ID] = session.userId
+            prefs[Keys.USER_NAME] = session.userName
+            prefs[Keys.DEVICE_ID] = session.deviceId
+            if (session.fallbackServerUrl.isNotBlank()) {
+                prefs[Keys.FALLBACK_SERVER_URL] = session.fallbackServerUrl
+            }
+        }
+    }
+
+    suspend fun updateServerUrl(newServerUrl: String, fallbackUrl: String? = null) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SERVER_URL] = newServerUrl
+            if (fallbackUrl != null) {
+                prefs[Keys.FALLBACK_SERVER_URL] = fallbackUrl
+            }
+        }
+    }
+
+    suspend fun saveFallbackServerUrl(fallbackUrl: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.FALLBACK_SERVER_URL] = fallbackUrl
+        }
+    }
+
+    suspend fun savePreferredAudioLang(lang: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFERRED_AUDIO_LANG] = lang.trim().lowercase()
+        }
+    }
+
+    suspend fun savePreferredSubtitleLang(lang: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFERRED_SUBTITLE_LANG] = lang.trim().lowercase()
+        }
+    }
+
+    suspend fun savePreferHls(preferHls: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PREFER_HLS] = preferHls
+        }
+    }
+
+    suspend fun saveSubtitleStyle(scale: Float, background: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SUBTITLE_SCALE] = scale.coerceIn(0.8f, 1.6f)
+            prefs[Keys.SUBTITLE_BACKGROUND] = background
+        }
+    }
+
+    suspend fun saveAllowMeteredDownloads(allow: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ALLOW_METERED_DOWNLOADS] = allow
+        }
+    }
+
+    suspend fun clearSession() {
+        context.dataStore.edit { prefs ->
+            val deviceId = prefs[Keys.DEVICE_ID]
+            prefs.clear()
+            if (!deviceId.isNullOrBlank()) {
+                prefs[Keys.DEVICE_ID] = deviceId
+            }
+        }
+    }
+}

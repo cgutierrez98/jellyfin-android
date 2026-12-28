@@ -1,0 +1,259 @@
+package com.carlos.jellyfinclient.ui.tv
+
+import android.net.Uri
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.carlos.jellyfinclient.AppContainer
+import com.carlos.jellyfinclient.data.local.JellyfinSession
+import kotlinx.coroutines.flow.map
+import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.login.LoginScreen
+import com.carlos.jellyfinclient.ui.player.PlayerScreen
+import com.carlos.jellyfinclient.ui.theme.JellyfinColors
+import kotlinx.coroutines.launch
+
+private data class TvRailItem(
+    val route: String,
+    val label: String,
+    val icon: ImageVector,
+)
+
+private val tvRailItems = listOf(
+    TvRailItem("home", "Inicio", Icons.Rounded.Home),
+    TvRailItem("libraries", "Bibliotecas", Icons.Rounded.VideoLibrary),
+    TvRailItem("search", "Buscar", Icons.Rounded.Search),
+    TvRailItem("account", "Cuenta", Icons.Rounded.Person),
+)
+
+@Composable
+fun TvNavHost(container: AppContainer) {
+    val sessionState by container.repository.sessionFlow
+        .map<JellyfinSession?, com.carlos.jellyfinclient.ui.navigation.SessionUiState> { s ->
+            if (s != null) com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn(s)
+            else com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedOut
+        }
+        .collectAsState(initial = com.carlos.jellyfinclient.ui.navigation.SessionUiState.Loading)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JellyfinColors.Background),
+    ) {
+        AnimatedContent(
+            targetState = sessionState,
+            transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
+            label = "tvSession",
+        ) { state ->
+            when (state) {
+                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.Loading -> Box(
+                    modifier = Modifier.fillMaxSize().background(JellyfinColors.Background),
+                )
+                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedOut -> LoginScreen(
+                    repository = container.repository,
+                    onLoginSuccess = { /* sessionFlow updates automatically */ },
+                )
+                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn -> TvAuthenticatedApp(
+                    container = container,
+                    activeSession = state.session,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TvAuthenticatedApp(
+    container: AppContainer,
+    activeSession: JellyfinSession,
+) {
+    val navController = rememberNavController()
+    val scope = rememberCoroutineScope()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val isPlayer = currentRoute?.startsWith("player/") == true
+    val showRail = !isPlayer
+
+    Row(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JellyfinColors.Background),
+    ) {
+        if (showRail) {
+            Column(
+                modifier = Modifier
+                    .width(84.dp)
+                    .fillMaxHeight()
+                    .background(Color(0xFF0A0A0A))
+                    .border(width = 1.dp, color = JellyfinColors.Border)
+                    .padding(vertical = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "J",
+                    color = JellyfinColors.Primary,
+                    fontSize = 36.sp,
+                    fontWeight = FontWeight.Black,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                tvRailItems.forEach { item ->
+                    val selected = currentRoute == item.route ||
+                        (item.route == "libraries" && currentRoute?.startsWith("library/") == true)
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .tvFocusable(
+                                shape = RoundedCornerShape(14.dp),
+                                onClick = {
+                                    if (currentRoute != item.route) {
+                                        navController.navigate(item.route) {
+                                            popUpTo("home") { saveState = true }
+                                            launchSingleTop = true
+                                            restoreState = true
+                                        }
+                                    }
+                                },
+                            )
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) JellyfinColors.PrimarySoft else Color.Transparent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = item.icon,
+                            contentDescription = item.label,
+                            tint = if (selected) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        NavHost(
+            navController = navController,
+            startDestination = "home",
+            modifier = Modifier.weight(1f).fillMaxHeight(),
+            enterTransition = { fadeIn(tween(200)) },
+            exitTransition = { fadeOut(tween(150)) },
+            popEnterTransition = { fadeIn(tween(200)) },
+            popExitTransition = { fadeOut(tween(150)) },
+        ) {
+            composable("home") {
+                TvHomeScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    onOpenDetail = { id -> navController.navigate("detail/$id") },
+                    onPlayItem = { id, startMs -> navController.navigate("player/$id?startMs=$startMs") },
+                )
+            }
+            composable("libraries") {
+                TvLibrariesScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    onOpenLibrary = { id, title ->
+                        navController.navigate("library/$id?title=${Uri.encode(title)}")
+                    },
+                )
+            }
+            composable(
+                route = "library/{libraryId}?title={title}",
+                arguments = listOf(
+                    navArgument("libraryId") { type = NavType.StringType },
+                    navArgument("title") { type = NavType.StringType; defaultValue = "Biblioteca" },
+                ),
+            ) { entry ->
+                TvLibraryItemsScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    libraryId = entry.arguments?.getString("libraryId").orEmpty(),
+                    title = entry.arguments?.getString("title").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                    onOpenDetail = { id -> navController.navigate("detail/$id") },
+                )
+            }
+            composable("search") {
+                TvSearchScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    onOpenDetail = { id -> navController.navigate("detail/$id") },
+                )
+            }
+            composable("account") {
+                TvAccountScreen(
+                    repository = container.repository,
+                    session = activeSession,
+                    onLogout = { scope.launch { container.repository.logout() } },
+                )
+            }
+            composable(
+                route = "detail/{itemId}",
+                arguments = listOf(navArgument("itemId") { type = NavType.StringType }),
+            ) { entry ->
+                TvDetailScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    itemId = entry.arguments?.getString("itemId").orEmpty(),
+                    onBack = { navController.popBackStack() },
+                    onPlayItem = { id, startMs -> navController.navigate("player/$id?startMs=$startMs") },
+                )
+            }
+            composable(
+                route = "player/{itemId}?startMs={startMs}",
+                arguments = listOf(
+                    navArgument("itemId") { type = NavType.StringType },
+                    navArgument("startMs") { type = NavType.LongType; defaultValue = 0L },
+                ),
+            ) { entry ->
+                PlayerScreen(
+                    repository = container.repository,
+                    session = activeSession,
+                    itemId = entry.arguments?.getString("itemId").orEmpty(),
+                    startPositionMs = entry.arguments?.getLong("startMs") ?: 0L,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+        }
+    }
+}

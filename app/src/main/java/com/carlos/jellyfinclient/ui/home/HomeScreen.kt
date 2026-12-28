@@ -1,0 +1,623 @@
+package com.carlos.jellyfinclient.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.carlos.jellyfinclient.data.api.BaseItemDto
+import com.carlos.jellyfinclient.data.api.UrlUtils
+import com.carlos.jellyfinclient.data.api.toUserFriendlyMessage
+import com.carlos.jellyfinclient.JellyfinApp
+import com.carlos.jellyfinclient.data.repository.HomeFeed
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.material.icons.rounded.DownloadDone
+import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.ui.components.ErrorState
+import com.carlos.jellyfinclient.ui.components.PosterCard
+import com.carlos.jellyfinclient.ui.components.RatingBadge
+import com.carlos.jellyfinclient.ui.components.ResumeCard
+import com.carlos.jellyfinclient.ui.components.ShimmerBox
+import com.carlos.jellyfinclient.ui.components.rememberCrossfadeRequest
+import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.theme.JellyfinColors
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun HomeScreen(
+    repository: JellyfinRepository,
+    serverUrl: String,
+    onOpenDetail: (String) -> Unit,
+    onPlayItem: (itemId: String, startMs: Long) -> Unit,
+) {
+    var feed by remember { mutableStateOf<HomeFeed?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var refreshing by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    var initialLoadDone by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
+
+    fun load(isRefresh: Boolean = false) {
+        if (isRefresh) refreshing = true else if (feed == null) loading = true
+        error = null
+        scope.launch {
+            repository.getHomeFeed()
+                .onSuccess {
+                    feed = it
+                    offlineManager.syncPendingProgress(repository)
+                }
+                .onFailure { if (feed == null) error = it.toUserFriendlyMessage("Error cargando inicio") }
+            loading = false
+            refreshing = false
+            initialLoadDone = true
+        }
+    }
+
+    LaunchedEffect(Unit) { load() }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        if (initialLoadDone) {
+            load(isRefresh = false)
+        }
+    }
+
+    if (loading && feed == null) {
+        HomeSkeleton()
+        return
+    }
+    if (error != null && feed == null) {
+        val context = LocalContext.current
+        val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
+        val downloads by offlineManager.downloadsFlow.collectAsState()
+        if (downloads.isEmpty()) {
+            ErrorState(message = error.orEmpty(), onRetry = { load() })
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(JellyfinColors.Background),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Text(text = "Sin conexión", style = MaterialTheme.typography.headlineMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = error.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Button(
+                        onClick = { load() },
+                        colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.Primary),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Reintentar conexión", fontWeight = FontWeight.SemiBold)
+                    }
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DownloadDone,
+                            contentDescription = null,
+                            tint = JellyfinColors.Success,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Tus descargas offline (${downloads.size})",
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    }
+                }
+                items(downloads, key = { it.itemId }) { dl ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .tvFocusable(shape = RoundedCornerShape(14.dp), onClick = {
+                                onPlayItem(dl.itemId, dl.lastPositionMs)
+                            })
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(JellyfinColors.Surface)
+                            .border(1.dp, JellyfinColors.Border, RoundedCornerShape(14.dp))
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = dl.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (dl.subtitle.isNotBlank()) {
+                                Text(text = dl.subtitle, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Reproducir",
+                            tint = JellyfinColors.PrimaryLight,
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
+    val currentFeed = feed ?: return
+    val hero = currentFeed.latestItems.firstOrNull() ?: currentFeed.resumeItems.firstOrNull()
+    val topTen = currentFeed.latestItems.take(10)
+
+    PullToRefreshBox(
+        isRefreshing = refreshing,
+        onRefresh = { load(isRefresh = true) },
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JellyfinColors.Background),
+    ) {
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
+        ) {
+            // Netflix-style top bar
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "J",
+                            color = JellyfinColors.Primary,
+                            fontSize = 30.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = (-1).sp,
+                        )
+                        Text(
+                            text = "Para ti",
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                        )
+                    }
+                }
+            }
+
+            // Tall Netflix Billboard Card
+            hero?.let { item ->
+                item {
+                    NetflixBillboard(
+                        item = item,
+                        serverUrl = serverUrl,
+                        onPlay = {
+                            val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
+                            if (item.type.equals("Series", ignoreCase = true)) {
+                                onOpenDetail(item.id)
+                            } else {
+                                onPlayItem(item.id, startMs)
+                            }
+                        },
+                        onDetails = { onOpenDetail(item.id) },
+                    )
+                }
+            }
+
+            // Continue Watching rail
+            if (currentFeed.resumeItems.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Seguir viendo",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(currentFeed.resumeItems, key = { it.id }) { item ->
+                                ResumeCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = {
+                                        if (item.type.equals("Episode", ignoreCase = true)) {
+                                            val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
+                                            onPlayItem(item.id, startMs)
+                                        } else {
+                                            onOpenDetail(item.id)
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Next Up rail (next unwatched episode per series)
+            if (currentFeed.nextUpItems.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Siguiente episodio",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(currentFeed.nextUpItems, key = { "next_${it.id}" }) { item ->
+                                ResumeCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onPlayItem(item.id, 0L) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Top 10 horizontal rail with giant rank numbers
+            if (topTen.size >= 3) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Novedades destacadas",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            itemsIndexed(topTen, key = { _, it -> "top_${it.id}" }) { index, item ->
+                                TopRankCard(
+                                    rank = index + 1,
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Favorites horizontal rail
+            if (currentFeed.favoriteItems.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Mis favoritos",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(currentFeed.favoriteItems, key = { "fav_${it.id}" }) { item ->
+                                PosterCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(114.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Recently added horizontal rail (classic Netflix row)
+            if (currentFeed.latestItems.isNotEmpty()) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Añadido recientemente",
+                            style = MaterialTheme.typography.titleLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(currentFeed.latestItems, key = { "latest_${it.id}" }) { item ->
+                                PosterCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(114.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetflixBillboard(
+    item: BaseItemDto,
+    serverUrl: String,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val imageUrl = UrlUtils.buildPrimaryImageUrl(
+        serverUrl = serverUrl,
+        itemId = item.id,
+        tag = item.imageTags["Primary"],
+        maxWidth = 900,
+    )
+    val genres = item.genres.take(3).joinToString("  •  ")
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp)
+            .aspectRatio(0.76f)
+            .clip(RoundedCornerShape(16.dp))
+            .background(JellyfinColors.Surface)
+            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(16.dp))
+            .clickable(onClick = onDetails),
+    ) {
+        AsyncImage(
+            model = rememberCrossfadeRequest(imageUrl),
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Black.copy(alpha = 0.05f),
+                        0.45f to Color.Transparent,
+                        0.72f to Color.Black.copy(alpha = 0.65f),
+                        1.0f to Color.Black.copy(alpha = 0.96f),
+                    )
+                ),
+        )
+        item.communityRating?.let { rating ->
+            RatingBadge(
+                rating = rating,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                text = item.name,
+                style = MaterialTheme.typography.headlineMedium.copy(
+                    color = Color.White,
+                    fontSize = 28.sp,
+                    letterSpacing = (-0.6).sp,
+                ),
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val metaText = genres.ifBlank {
+                listOfNotNull(
+                    item.productionYear?.toString(),
+                    UrlUtils.formatTicksReadable(item.runTimeTicks).takeIf { it.isNotBlank() },
+                ).joinToString("  •  ")
+            }
+            if (metaText.isNotBlank()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = metaText,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        color = JellyfinColors.OnSurfaceSecondary,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // Iconic Netflix solid white Play button
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .tvFocusable(shape = RoundedCornerShape(6.dp), onClick = onPlay)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color.White),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(22.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Reproducir", color = Color.Black, fontWeight = FontWeight.Bold)
+                }
+                // Secondary translucent dark Info button
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .tvFocusable(shape = RoundedCornerShape(6.dp), onClick = onDetails)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0xCC2B2B2B)),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Info,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Detalles",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TopRankCard(
+    rank: Int,
+    item: BaseItemDto,
+    serverUrl: String,
+    onClick: () -> Unit,
+) {
+    val imageUrl = UrlUtils.buildPrimaryImageUrl(
+        serverUrl = serverUrl,
+        itemId = item.id,
+        tag = item.imageTags["Primary"],
+        maxWidth = 360,
+    )
+    Box(
+        modifier = Modifier
+            .width(148.dp)
+            .height(152.dp)
+            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick),
+    ) {
+        // Outlined giant Netflix rank number
+        Text(
+            text = "$rank",
+            style = TextStyle(
+                fontSize = 112.sp,
+                fontWeight = FontWeight.Black,
+                color = Color(0xFF8C8C8C),
+                drawStyle = Stroke(width = 4f),
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .offset(x = (-2).dp, y = 14.dp),
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .width(102.dp)
+                .aspectRatio(2f / 3f)
+                .clip(RoundedCornerShape(8.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(8.dp)),
+        ) {
+            AsyncImage(
+                model = rememberCrossfadeRequest(imageUrl),
+                contentDescription = item.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeSkeleton() {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JellyfinColors.Background)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(20.dp),
+    ) {
+        ShimmerBox(modifier = Modifier.width(120.dp).height(28.dp), shape = RoundedCornerShape(6.dp))
+        ShimmerBox(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.78f),
+            shape = RoundedCornerShape(16.dp),
+        )
+        ShimmerBox(modifier = Modifier.width(150.dp).height(20.dp), shape = RoundedCornerShape(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            repeat(3) {
+                ShimmerBox(
+                    modifier = Modifier.weight(1f).aspectRatio(2f / 3f),
+                    shape = RoundedCornerShape(8.dp),
+                )
+            }
+        }
+    }
+}

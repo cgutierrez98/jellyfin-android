@@ -1,0 +1,550 @@
+package com.carlos.jellyfinclient.ui.account
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Audiotrack
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.carlos.jellyfinclient.JellyfinApp
+import com.carlos.jellyfinclient.data.local.JellyfinSession
+import com.carlos.jellyfinclient.data.local.OfflineDownloadState
+import com.carlos.jellyfinclient.data.local.OfflineDownloadStatus
+import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.theme.JellyfinColors
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
+
+@Composable
+fun AccountScreen(
+    repository: JellyfinRepository,
+    session: JellyfinSession,
+    onLogout: () -> Unit,
+) {
+    var fallbackUrl by remember(session.fallbackServerUrl) { mutableStateOf(session.fallbackServerUrl) }
+    var statusMsg by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(JellyfinColors.Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
+    ) {
+        Text(text = "Cuenta", style = MaterialTheme.typography.headlineMedium)
+
+        // Profile header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(54.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(listOf(JellyfinColors.Primary, JellyfinColors.PrimaryDark))
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = session.userName.firstOrNull()?.uppercase() ?: "U",
+                    color = Color.White,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column {
+                Text(text = session.userName, style = MaterialTheme.typography.titleLarge)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Sesión activa",
+                    style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success),
+                )
+            }
+        }
+
+        // Connection details card
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp)),
+        ) {
+            InfoRow(icon = Icons.Rounded.Dns, label = "Servidor activo", value = session.serverUrl)
+            HorizontalDivider(color = JellyfinColors.Border, thickness = 1.dp, modifier = Modifier.padding(horizontal = 16.dp))
+            InfoRow(icon = Icons.Rounded.PhoneAndroid, label = "ID de dispositivo", value = session.deviceId)
+        }
+
+        // Dual URL (Local + Tailscale/External)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = "URL externa / respaldo (Tailscale o HTTPS)", style = MaterialTheme.typography.titleMedium)
+            Text(
+                text = "Si la URL activa no responde al cargar Inicio, la app cambiará automáticamente a esta dirección.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            OutlinedTextField(
+                value = fallbackUrl,
+                onValueChange = { fallbackUrl = it },
+                placeholder = { Text("http://100.x.y.z:8096", color = JellyfinColors.Muted.copy(alpha = 0.6f)) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = JellyfinColors.Primary,
+                    unfocusedBorderColor = JellyfinColors.Border,
+                    focusedTextColor = JellyfinColors.OnBackground,
+                    unfocusedTextColor = JellyfinColors.OnBackground,
+                    cursorColor = JellyfinColors.Primary,
+                ),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = {
+                        scope.launch {
+                            repository.saveFallbackServerUrl(fallbackUrl)
+                            statusMsg = "URL de respaldo guardada"
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.Primary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Guardar", fontWeight = FontWeight.SemiBold)
+                }
+                if (session.fallbackServerUrl.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                scope.launch {
+                                    repository.swapToFallbackServer()
+                                    statusMsg = "Servidor intercambiado"
+                                }
+                            })
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .border(1.dp, JellyfinColors.Border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text("Cambiar", style = MaterialTheme.typography.bodySmall.copy(color = Color.White, fontWeight = FontWeight.Medium))
+                    }
+                }
+            }
+            statusMsg?.let {
+                Text(text = it, style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success))
+            }
+        }
+
+        // Remembered language preferences
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val audioLabel = session.preferredAudioLang.uppercase().ifBlank { "Por defecto" }
+            val subLabel = when (session.preferredSubtitleLang.lowercase()) {
+                "" -> "Por defecto"
+                "off" -> "Desactivados"
+                else -> session.preferredSubtitleLang.uppercase()
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(JellyfinColors.PrimarySoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Audiotrack, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(18.dp))
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Idiomas recordados", style = MaterialTheme.typography.titleMedium)
+                    Text(text = "Audio: $audioLabel  •  Subtítulos: $subLabel", style = MaterialTheme.typography.bodySmall)
+                }
+                if (session.preferredAudioLang.isNotBlank() || session.preferredSubtitleLang.isNotBlank()) {
+                    Text(
+                        text = "Restablecer",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = JellyfinColors.PrimaryLight,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                        modifier = Modifier.clickable {
+                            scope.launch {
+                                repository.savePreferredAudioLang("")
+                                repository.savePreferredSubtitleLang("")
+                            }
+                        },
+                    )
+                }
+            }
+        }
+
+        // Subtitle style preferences
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = "Estilo de subtítulos", style = MaterialTheme.typography.titleMedium)
+            val sizes = listOf(0.85f to "Pequeño", 1.0f to "Normal", 1.25f to "Grande", 1.45f to "Extra")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                sizes.forEach { (scale, label) ->
+                    val selected = kotlin.math.abs(session.subtitleScale - scale) < 0.05f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                scope.launch { repository.saveSubtitleStyle(scale, session.subtitleBackground) }
+                            })
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                            .border(
+                                1.dp,
+                                if (selected) JellyfinColors.Primary else JellyfinColors.Border,
+                                RoundedCornerShape(10.dp),
+                            )
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                color = if (selected) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                            ),
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(text = "Fondo oscuro semitransparente", style = MaterialTheme.typography.bodySmall)
+                Switch(
+                    checked = session.subtitleBackground,
+                    onCheckedChange = { checked ->
+                        scope.launch { repository.saveSubtitleStyle(session.subtitleScale, checked) }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = Color.White,
+                        checkedTrackColor = JellyfinColors.Primary,
+                    ),
+                )
+            }
+        }
+
+        // Prefer HLS 1080p toggle (great for Fire TV Stick Lite / 4K downscaling)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.savePreferHls(!session.preferHls) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Preferir HLS (1080p)", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Transcodifica 4K a 1080p H.264 automáticamente. Ideal para Fire TV Stick Lite.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.preferHls,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.savePreferHls(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
+        // Allow metered/mobile-data downloads toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.saveAllowMeteredDownloads(!session.allowMeteredDownloads) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Descargas con datos móviles", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Si está desactivado, las descargas offline solo se realizan por Wi-Fi.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.allowMeteredDownloads,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.saveAllowMeteredDownloads(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
+        // Offline downloads section
+        val context = LocalContext.current
+        val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
+        val downloads by offlineManager.downloadsFlow.collectAsState()
+        var downloadStatuses by remember { mutableStateOf<Map<String, OfflineDownloadStatus>>(emptyMap()) }
+
+        LaunchedEffect(downloads) {
+            while (true) {
+                val map = downloads.associate { entry ->
+                    entry.itemId to (offlineManager.getDownloadStatus(entry.itemId)
+                        ?: OfflineDownloadStatus(OfflineDownloadState.FAILED, 0))
+                }
+                downloadStatuses = map
+                val anyActive = map.values.any {
+                    it.state == OfflineDownloadState.PENDING || it.state == OfflineDownloadState.DOWNLOADING
+                }
+                if (!anyActive) break
+                delay(1_000)
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.DownloadDone, contentDescription = null, tint = JellyfinColors.Success, modifier = Modifier.size(18.dp))
+                Text(text = "Descargas offline (${downloads.size})", style = MaterialTheme.typography.titleMedium)
+            }
+            if (downloads.isEmpty()) {
+                Text(
+                    text = "Aún no has descargado películas ni episodios para ver sin conexión.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else {
+                downloads.forEach { entry ->
+                    val status = downloadStatuses[entry.itemId]
+                    val sizeText = offlineManager.formatSizeBytes(File(entry.filePath).length())
+                    val statusText = when (status?.state) {
+                        OfflineDownloadState.DOWNLOADING -> "Descargando ${status.progressPercent}%"
+                        OfflineDownloadState.PENDING -> "En cola..."
+                        OfflineDownloadState.FAILED -> "Error de descarga"
+                        OfflineDownloadState.COMPLETED, null -> sizeText
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(text = entry.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
+                                val sub = listOfNotNull(entry.subtitle.takeIf { it.isNotBlank() }, statusText).joinToString(" • ")
+                                Text(
+                                    text = sub,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = when (status?.state) {
+                                            OfflineDownloadState.DOWNLOADING,
+                                            OfflineDownloadState.PENDING -> JellyfinColors.PrimaryLight
+                                            OfflineDownloadState.FAILED -> JellyfinColors.Error
+                                            else -> JellyfinColors.Muted
+                                        }
+                                    ),
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .tvFocusable(shape = RoundedCornerShape(8.dp), onClick = {
+                                        offlineManager.deleteDownload(entry.itemId)
+                                    })
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(JellyfinColors.Error.copy(alpha = 0.16f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "Eliminar", tint = JellyfinColors.Error, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        if (status?.state == OfflineDownloadState.DOWNLOADING || status?.state == OfflineDownloadState.PENDING) {
+                            LinearProgressIndicator(
+                                progress = { (status.progressPercent / 100f).coerceIn(0f, 1f) },
+                                color = JellyfinColors.Primary,
+                                trackColor = Color.White.copy(alpha = 0.15f),
+                                modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(50)),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Logout row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .tvFocusable(shape = RoundedCornerShape(14.dp), onClick = onLogout)
+                .clip(RoundedCornerShape(14.dp))
+                .background(JellyfinColors.Error.copy(alpha = 0.14f))
+                .border(1.dp, JellyfinColors.Error.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Logout,
+                contentDescription = null,
+                tint = JellyfinColors.Error,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = "Cerrar sesión",
+                style = MaterialTheme.typography.bodyMedium.copy(
+                    color = JellyfinColors.Error,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
+        Spacer(modifier = Modifier.height(72.dp))
+    }
+}
+
+@Composable
+private fun InfoRow(
+    icon: ImageVector,
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(JellyfinColors.PrimarySoft),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = JellyfinColors.PrimaryLight,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column {
+            Text(text = label, style = MaterialTheme.typography.labelMedium)
+            Text(text = value, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}

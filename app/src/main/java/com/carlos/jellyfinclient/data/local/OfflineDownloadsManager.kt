@@ -1,0 +1,309 @@
+package com.carlos.jellyfinclient.data.local
+
+import android.app.DownloadManager
+import android.content.Context
+import android.net.Uri
+import android.os.Environment
+import com.carlos.jellyfinclient.data.api.BaseItemDto
+import com.carlos.jellyfinclient.data.api.UrlUtils
+import com.carlos.jellyfinclient.data.api.buildMediaBrowserAuthHeader
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+
+@Serializable
+data class OfflineSubtitle(
+    val language: String = "",
+    val label: String = "",
+    val format: String = "vtt",
+    val filePath: String,
+)
+
+@Serializable
+data class OfflineDownload(
+    val itemId: String,
+    val title: String,
+    val subtitle: String = "",
+    val fileName: String,
+    val filePath: String,
+    val imageUrl: String = "",
+    val lastPositionMs: Long = 0L,
+    val durationMs: Long = 0L,
+    val subtitles: List<OfflineSubtitle> = emptyList(),
+    val pendingSync: Boolean = false,
+    val downloadId: Long = -1L,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
+enum class OfflineDownloadState { PENDING, DOWNLOADING, COMPLETED, FAILED }
+
+data class OfflineDownloadStatus(
+    val state: OfflineDownloadState,
+    val progressPercent: Int = 0,
+)
+
+class OfflineDownloadsManager(private val context: Context) {
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val lock = Any()
+    private val indexFile = File(context.filesDir, "offline_downloads.json")
+    private val _downloads = MutableStateFlow<List<OfflineDownload>>(loadFromDisk())
+    val downloadsFlow: StateFlow<List<OfflineDownload>> = _downloads.asStateFlow()
+
+    private fun isDownloadActiveInManager(downloadId: Long): Boolean {
+        if (downloadId < 0L) return false
+        return runCatching {
+            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            dm.query(query)?.use { cursor ->
+                if (!cursor.moveToFirst()) return@use false
+                val status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                status == DownloadManager.STATUS_PENDING ||
+                    status == DownloadManager.STATUS_PAUSED ||
+                    status == DownloadManager.STATUS_RUNNING
+            } ?: false
+        }.getOrDefault(false)
+    }
+
+    private fun loadFromDisk(): List<OfflineDownload> {
+        if (!indexFile.exists()) return emptyList()
+        return runCatching {
+            json.decodeFromString<List<OfflineDownload>>(indexFile.readText())
+                .filter { File(it.filePath).exists() || isDownloadActiveInManager(it.downloadId) }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun persist(list: List<OfflineDownload>) {
+        synchronized(lock) {
+            _downloads.value = list
+            runCatching {
+                val tmp = File(indexFile.parentFile, "${indexFile.name}.tmp")
+                tmp.writeText(json.encodeToString(list))
+                if (!tmp.renameTo(indexFile)) {
+                    indexFile.writeText(json.encodeToString(list))
+                    tmp.delete()
+                }
+            }
+        }
+    }
+
+    fun getEntry(itemId: String): OfflineDownload? =
+        _downloads.value.firstOrNull { it.itemId == itemId }
+
+    fun getLocalFileIfExists(itemId: String): File? {
+        val entry = getEntry(itemId) ?: return null
+        val file = File(entry.filePath)
+        return if (file.exists() && file.length() > 0L) file else null
+    }
+
+    fun isDownloaded(itemId: String): Boolean = getLocalFileIfExists(itemId) != null
+
+    fun getDownloadStatus(itemId: String): OfflineDownloadStatus? {
+        val entry = getEntry(itemId) ?: return null
+        if (entry.downloadId >= 0L) {
+            val status = runCatching {
+                val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                val query = DownloadManager.Query().setFilterById(entry.downloadId)
+                dm.query(query)?.use { cursor ->
+                    if (!cursor.moveToFirst()) return@use null
+                    val dmStatus = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
+                    val downloaded = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
+                    val total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
+                    val percent = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 99) else 0
+                    when (dmStatus) {
+                        DownloadManager.STATUS_SUCCESSFUL -> OfflineDownloadStatus(OfflineDownloadState.COMPLETED, 100)
+                        DownloadManager.STATUS_RUNNING -> OfflineDownloadStatus(OfflineDownloadState.DOWNLOADING, percent)
+                        DownloadManager.STATUS_PENDING,
+                        DownloadManager.STATUS_PAUSED -> OfflineDownloadStatus(OfflineDownloadState.PENDING, percent)
+                        DownloadManager.STATUS_FAILED -> OfflineDownloadStatus(OfflineDownloadState.FAILED, 0)
+                        else -> OfflineDownloadStatus(OfflineDownloadState.PENDING, percent)
+                    }
+                }
+            }.getOrNull()
+            if (status != null) return status
+        }
+        val file = File(entry.filePath)
+        return if (file.exists() && file.length() > 0L) {
+            OfflineDownloadStatus(OfflineDownloadState.COMPLETED, 100)
+        } else {
+            OfflineDownloadStatus(OfflineDownloadState.FAILED, 0)
+        }
+    }
+
+    fun isDownloading(itemId: String): Boolean {
+        val state = getDownloadStatus(itemId)?.state
+        return state == OfflineDownloadState.PENDING || state == OfflineDownloadState.DOWNLOADING
+    }
+
+    fun refresh() {
+        persist(loadFromDisk())
+    }
+
+    fun enqueueDownload(session: JellyfinSession, item: BaseItemDto): Result<OfflineDownload> = runCatching {
+        val mediaSource = item.mediaSources.firstOrNull()
+        val ext = mediaSource?.container
+            ?.substringBefore(',')
+            ?.trim()
+            ?.takeIf { it.isNotBlank() && it.length <= 5 }
+            ?: "mp4"
+        val safeTitle = item.name.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40)
+        val fileName = "${safeTitle}_${item.id.take(8)}.$ext"
+        val targetDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES)
+            ?: context.filesDir
+        if (!targetDir.exists()) targetDir.mkdirs()
+        val destFile = File(targetDir, fileName)
+        if (destFile.exists()) {
+            runCatching { destFile.delete() }
+        }
+
+        val url = UrlUtils.buildDirectPlayUrl(
+            serverUrl = session.serverUrl,
+            itemId = item.id,
+            accessToken = session.accessToken,
+            mediaSourceId = mediaSource?.id ?: item.id,
+        )
+
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setTitle(item.name)
+            .setDescription("Descarga offline de Jellyfin")
+            .addRequestHeader(
+                "Authorization",
+                buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken),
+            )
+            .addRequestHeader("X-Emby-Token", session.accessToken)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationUri(Uri.fromFile(destFile))
+            .setAllowedOverMetered(session.allowMeteredDownloads)
+
+        val downloadId = dm.enqueue(request)
+        val subtitle = if (!item.seriesName.isNullOrBlank()) {
+            val code = if (item.parentIndexNumber != null && item.indexNumber != null) {
+                "T${item.parentIndexNumber}:E${item.indexNumber} • "
+            } else ""
+            "$code${item.seriesName}"
+        } else {
+            item.productionYear?.toString().orEmpty()
+        }
+        val imageUrl = UrlUtils.buildPrimaryImageUrl(
+            serverUrl = session.serverUrl,
+            itemId = item.id,
+            tag = item.imageTags["Primary"],
+            maxWidth = 320,
+        )
+
+        // Download external subtitle tracks alongside the video when available
+        val offlineSubs = mutableListOf<OfflineSubtitle>()
+        val sourceId = mediaSource?.id ?: item.id
+        mediaSource?.mediaStreams
+            ?.filter { it.type.equals("Subtitle", ignoreCase = true) && it.isExternal }
+            ?.forEach { subStream ->
+                val fmt = when (subStream.codec?.lowercase()) {
+                    "subrip", "srt" -> "srt"
+                    "ass", "ssa" -> "ass"
+                    else -> "vtt"
+                }
+                val subFile = File(targetDir, "${safeTitle}_${item.id.take(8)}_sub${subStream.index}.$fmt")
+                if (subFile.exists()) runCatching { subFile.delete() }
+                val subUrl = UrlUtils.buildSubtitleUrl(
+                    serverUrl = session.serverUrl,
+                    itemId = item.id,
+                    mediaSourceId = sourceId,
+                    streamIndex = subStream.index,
+                    accessToken = session.accessToken,
+                    format = fmt,
+                )
+                runCatching {
+                    val subReq = DownloadManager.Request(Uri.parse(subUrl))
+                        .setTitle("${item.name} (${subStream.language?.uppercase() ?: "Sub"})")
+                        .addRequestHeader(
+                            "Authorization",
+                            buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken),
+                        )
+                        .addRequestHeader("X-Emby-Token", session.accessToken)
+                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
+                        .setDestinationUri(Uri.fromFile(subFile))
+                    dm.enqueue(subReq)
+                    offlineSubs.add(
+                        OfflineSubtitle(
+                            language = subStream.language.orEmpty(),
+                            label = subStream.displayTitle ?: subStream.title ?: subStream.language?.uppercase() ?: "Sub ${subStream.index}",
+                            format = fmt,
+                            filePath = subFile.absolutePath,
+                        )
+                    )
+                }
+            }
+
+        val entry = OfflineDownload(
+            itemId = item.id,
+            title = item.name,
+            subtitle = subtitle,
+            fileName = fileName,
+            filePath = destFile.absolutePath,
+            imageUrl = imageUrl,
+            durationMs = UrlUtils.ticksToMs(item.runTimeTicks ?: 0L),
+            subtitles = offlineSubs,
+            downloadId = downloadId,
+        )
+        val updated = (_downloads.value.filterNot { it.itemId == item.id } + entry)
+        persist(updated)
+        entry
+    }
+
+    fun updatePlaybackProgress(itemId: String, positionMs: Long, durationMs: Long) {
+        val current = _downloads.value
+        val existing = current.firstOrNull { it.itemId == itemId } ?: return
+        val safePos = positionMs.coerceAtLeast(0L)
+        val safeDur = if (durationMs > 0L) durationMs else existing.durationMs
+        val updated = current.map {
+            if (it.itemId == itemId) it.copy(lastPositionMs = safePos, durationMs = safeDur, pendingSync = true) else it
+        }
+        persist(updated)
+    }
+
+    suspend fun syncPendingProgress(repository: com.carlos.jellyfinclient.data.repository.JellyfinRepository) {
+        val pending = _downloads.value.filter { it.pendingSync && it.lastPositionMs > 0L }
+        if (pending.isEmpty()) return
+        val syncedIds = mutableSetOf<String>()
+        pending.forEach { entry ->
+            val ok = runCatching {
+                repository.reportPlaybackStopped(entry.itemId, null, entry.lastPositionMs)
+                true
+            }.getOrDefault(false)
+            if (ok) syncedIds.add(entry.itemId)
+        }
+        if (syncedIds.isNotEmpty()) {
+            persist(_downloads.value.map { if (it.itemId in syncedIds) it.copy(pendingSync = false) else it })
+        }
+    }
+
+    fun deleteDownload(itemId: String) {
+        val current = _downloads.value
+        val target = current.firstOrNull { it.itemId == itemId }
+        if (target != null) {
+            runCatching { File(target.filePath).delete() }
+            target.subtitles.forEach { sub ->
+                runCatching { File(sub.filePath).delete() }
+            }
+            if (target.downloadId >= 0L) {
+                runCatching {
+                    val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+                    dm.remove(target.downloadId)
+                }
+            }
+        }
+        persist(current.filterNot { it.itemId == itemId })
+    }
+
+    fun formatSizeBytes(bytes: Long): String {
+        val mb = bytes / (1024.0 * 1024.0)
+        return if (mb >= 1024.0) "%.1f GB".format(mb / 1024.0) else "%.0f MB".format(mb)
+    }
+}

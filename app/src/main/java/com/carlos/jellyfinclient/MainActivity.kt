@@ -1,0 +1,149 @@
+package com.carlos.jellyfinclient
+
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.res.Configuration
+import android.graphics.drawable.Icon
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.core.content.ContextCompat
+import com.carlos.jellyfinclient.ui.navigation.JellyfinNavHost
+import com.carlos.jellyfinclient.ui.theme.JellyfinTheme
+import com.carlos.jellyfinclient.ui.tv.TvNavHost
+import com.carlos.jellyfinclient.ui.tv.isTvDevice
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+
+object PipState {
+    const val ACTION_PIP_CONTROL = "com.carlos.jellyfinclient.PIP_CONTROL"
+    const val EXTRA_CONTROL_TYPE = "control_type"
+    const val CONTROL_REWIND = "rewind"
+    const val CONTROL_TOGGLE = "toggle"
+    const val CONTROL_FORWARD = "forward"
+
+    @Volatile
+    var isVideoActive: Boolean = false
+
+    @Volatile
+    var isPlaying: Boolean = false
+
+    private val _isInPipMode = MutableStateFlow(false)
+    val isInPipMode: StateFlow<Boolean> = _isInPipMode
+
+    private val _commands = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val commands: SharedFlow<String> = _commands
+
+    fun setInPipMode(inPip: Boolean) {
+        _isInPipMode.value = inPip
+    }
+
+    fun emitCommand(command: String) {
+        _commands.tryEmit(command)
+    }
+
+    fun buildParams(context: Context, isPlaying: Boolean, autoEnter: Boolean = isPlaying): PictureInPictureParams {
+        fun action(requestCode: Int, control: String, iconRes: Int, title: String): RemoteAction {
+            val intent = Intent(ACTION_PIP_CONTROL).apply {
+                setPackage(context.packageName)
+                putExtra(EXTRA_CONTROL_TYPE, control)
+            }
+            val pending = PendingIntent.getBroadcast(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val icon = Icon.createWithResource(context, iconRes)
+            return RemoteAction(icon, title, title, pending)
+        }
+
+        val actions = listOf(
+            action(1, CONTROL_REWIND, android.R.drawable.ic_media_rew, "-10s"),
+            action(
+                2,
+                CONTROL_TOGGLE,
+                if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (isPlaying) "Pausar" else "Reproducir",
+            ),
+            action(3, CONTROL_FORWARD, android.R.drawable.ic_media_ff, "+10s"),
+        )
+
+        return PictureInPictureParams.Builder()
+            .setAspectRatio(Rational(16, 9))
+            .setActions(actions)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    setAutoEnterEnabled(autoEnter)
+                }
+            }
+            .build()
+    }
+}
+
+class MainActivity : ComponentActivity() {
+    private var isTv: Boolean = false
+
+    private val pipReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val control = intent?.getStringExtra(PipState.EXTRA_CONTROL_TYPE) ?: return
+            PipState.emitCommand(control)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        val app = application as JellyfinApp
+        isTv = isTvDevice()
+
+        ContextCompat.registerReceiver(
+            this,
+            pipReceiver,
+            IntentFilter(PipState.ACTION_PIP_CONTROL),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+
+        setContent {
+            JellyfinTheme {
+                if (isTv) {
+                    TvNavHost(container = app.container)
+                } else {
+                    JellyfinNavHost(container = app.container)
+                }
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(pipReceiver) }
+        super.onDestroy()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (!isTv && PipState.isVideoActive && !isInPictureInPictureMode) {
+            runCatching {
+                enterPictureInPictureMode(PipState.buildParams(this, PipState.isPlaying, autoEnter = PipState.isPlaying))
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration,
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        PipState.setInPipMode(isInPictureInPictureMode)
+    }
+}

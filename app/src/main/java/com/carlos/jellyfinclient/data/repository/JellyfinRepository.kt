@@ -1,0 +1,342 @@
+package com.carlos.jellyfinclient.data.repository
+
+import com.carlos.jellyfinclient.data.api.AuthHeaderInterceptor
+import com.carlos.jellyfinclient.data.api.AuthenticateByNameRequest
+import com.carlos.jellyfinclient.data.api.BaseItemDto
+import com.carlos.jellyfinclient.data.api.JellyfinApi
+import com.carlos.jellyfinclient.data.api.MediaSegmentDto
+import com.carlos.jellyfinclient.data.api.PlaybackProgressRequest
+import com.carlos.jellyfinclient.data.api.PlaybackStartRequest
+import com.carlos.jellyfinclient.data.api.PlaybackStopRequest
+import com.carlos.jellyfinclient.data.api.UrlUtils
+import com.carlos.jellyfinclient.data.local.JellyfinSession
+import com.carlos.jellyfinclient.data.local.SessionStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.Retrofit
+import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.util.concurrent.TimeUnit
+
+data class HomeFeed(
+    val resumeItems: List<BaseItemDto>,
+    val latestItems: List<BaseItemDto>,
+    val favoriteItems: List<BaseItemDto> = emptyList(),
+    val nextUpItems: List<BaseItemDto> = emptyList(),
+)
+
+class JellyfinRepository(
+    private val sessionStore: SessionStore,
+) {
+    val sessionFlow: Flow<JellyfinSession?> = sessionStore.sessionFlow
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        coerceInputValues = true
+    }
+
+    @Volatile
+    private var cachedApi: JellyfinApi? = null
+
+    @Volatile
+    private var cachedBaseUrl: String? = null
+
+    @Volatile
+    private var cachedToken: String? = null
+
+    @Volatile
+    private var cachedDeviceId: String = "android-init"
+
+    private val swapMutex = Mutex()
+
+    private fun createApi(serverUrl: String, deviceId: String, token: String?): JellyfinApi {
+        val normalized = UrlUtils.normalizeServerUrl(serverUrl)
+        val existing = cachedApi
+        if (existing != null && cachedBaseUrl == normalized && cachedToken == token && cachedDeviceId == deviceId) {
+            return existing
+        }
+        val logging = HttpLoggingInterceptor().apply {
+            level = HttpLoggingInterceptor.Level.BASIC
+        }
+        val okHttp = OkHttpClient.Builder()
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .writeTimeout(20, TimeUnit.SECONDS)
+            .addInterceptor(
+                AuthHeaderInterceptor(
+                    deviceIdProvider = { deviceId },
+                    tokenProvider = { token },
+                )
+            )
+            .addInterceptor(logging)
+            .build()
+
+        val api = Retrofit.Builder()
+            .baseUrl("$normalized/")
+            .client(okHttp)
+            .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
+            .build()
+            .create(JellyfinApi::class.java)
+
+        cachedApi = api
+        cachedBaseUrl = normalized
+        cachedToken = token
+        cachedDeviceId = deviceId
+        return api
+    }
+
+    private suspend fun requireSessionAndApi(): Pair<JellyfinSession, JellyfinApi> {
+        val session = sessionStore.sessionFlow.first()
+            ?: error("No hay sesión activa")
+        val api = createApi(session.serverUrl, session.deviceId, session.accessToken)
+        return session to api
+    }
+
+    suspend fun currentSession(): JellyfinSession? = sessionStore.sessionFlow.first()
+
+    suspend fun login(rawServerUrl: String, username: String, password: String): Result<JellyfinSession> = runCatching {
+        val serverUrl = UrlUtils.normalizeServerUrl(rawServerUrl)
+        require(serverUrl.isNotBlank()) { "Introduce la URL del servidor" }
+        require(username.isNotBlank()) { "Introduce tu usuario" }
+
+        val deviceId = sessionStore.getOrCreateDeviceId()
+        val authApi = createApi(serverUrl = serverUrl, deviceId = deviceId, token = null)
+        val response = authApi.authenticateByName(
+            AuthenticateByNameRequest(username = username.trim(), password = password)
+        )
+        val session = JellyfinSession(
+            serverUrl = serverUrl,
+            accessToken = response.accessToken,
+            userId = response.user.id,
+            userName = response.user.name,
+            deviceId = deviceId,
+        )
+        sessionStore.saveSession(session)
+        createApi(serverUrl = serverUrl, deviceId = deviceId, token = response.accessToken)
+        session
+    }
+
+    suspend fun logout() {
+        cachedApi = null
+        cachedBaseUrl = null
+        cachedToken = null
+        sessionStore.clearSession()
+    }
+
+    private suspend fun <T> withFallback(block: suspend (JellyfinSession, JellyfinApi) -> T): Result<T> {
+        var attemptedUrl: String? = null
+        val first = runCatching {
+            val (session, api) = requireSessionAndApi()
+            attemptedUrl = session.serverUrl
+            block(session, api)
+        }
+        if (first.isSuccess) return first
+        if (first.exceptionOrNull() is java.io.IOException && swapToFallbackServer(expectedCurrentUrl = attemptedUrl)) {
+            return runCatching {
+                val (session, api) = requireSessionAndApi()
+                block(session, api)
+            }
+        }
+        return first
+    }
+
+    suspend fun getHomeFeed(): Result<HomeFeed> = withFallback { session, api ->
+        val resume = api.getResumeItems(userId = session.userId, limit = 12).items
+        val resumeIds = resume.map { it.id }.toSet()
+        val nextUp = runCatching {
+            api.getNextUp(userId = session.userId, limit = 12).items
+                .filterNot { it.id in resumeIds }
+        }.getOrDefault(emptyList())
+        val latest = api.getLatestItems(userId = session.userId, limit = 18)
+        val favorites = runCatching {
+            api.getItems(
+                userId = session.userId,
+                includeItemTypes = "Movie,Series",
+                filters = "IsFavorite",
+                limit = 20,
+            ).items
+        }.getOrDefault(emptyList())
+        HomeFeed(
+            resumeItems = resume,
+            latestItems = latest,
+            favoriteItems = favorites,
+            nextUpItems = nextUp,
+        )
+    }
+
+    suspend fun getLibraries(): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getUserViews(session.userId).items.filter { view ->
+            val type = view.collectionType?.lowercase().orEmpty()
+            type !in setOf("playlists", "livetv", "music")
+        }
+    }
+
+    suspend fun getLibraryItems(
+        parentId: String,
+        startIndex: Int = 0,
+        limit: Int = 60,
+        sortBy: String = "SortName",
+        sortOrder: String = "Ascending",
+        filters: String? = null,
+    ): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getItems(
+            userId = session.userId,
+            parentId = parentId,
+            includeItemTypes = "Movie,Series,Video",
+            filters = filters,
+            sortBy = sortBy,
+            sortOrder = sortOrder,
+            startIndex = startIndex,
+            limit = limit,
+        ).items
+    }
+
+    suspend fun search(
+        query: String,
+        includeItemTypes: String = "Movie,Series,Episode",
+    ): Result<List<BaseItemDto>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return Result.success(emptyList())
+        return withFallback { session, api ->
+            api.getItems(
+                userId = session.userId,
+                searchTerm = trimmed,
+                includeItemTypes = includeItemTypes,
+                limit = 40,
+            ).items
+        }
+    }
+
+    suspend fun getItemDetail(itemId: String): Result<BaseItemDto> = withFallback { session, api ->
+        api.getItemDetail(userId = session.userId, itemId = itemId)
+    }
+
+    suspend fun getSimilarItems(itemId: String): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getSimilarItems(itemId = itemId, userId = session.userId).items
+    }
+
+    suspend fun getSeasons(seriesId: String): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getSeasons(seriesId = seriesId, userId = session.userId).items
+    }
+
+    suspend fun getEpisodes(seriesId: String, seasonId: String?): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getEpisodes(seriesId = seriesId, userId = session.userId, seasonId = seasonId).items
+    }
+
+    suspend fun setPlayed(itemId: String, played: Boolean): Result<Boolean> = runCatching {
+        val (session, api) = requireSessionAndApi()
+        val updated = if (played) {
+            api.markPlayed(session.userId, itemId)
+        } else {
+            api.markUnplayed(session.userId, itemId)
+        }
+        updated.played
+    }
+
+    suspend fun setFavorite(itemId: String, favorite: Boolean): Result<Boolean> = runCatching {
+        val (session, api) = requireSessionAndApi()
+        val updated = if (favorite) {
+            api.markFavorite(session.userId, itemId)
+        } else {
+            api.unmarkFavorite(session.userId, itemId)
+        }
+        updated.isFavorite
+    }
+
+    suspend fun getMediaSegments(itemId: String): List<MediaSegmentDto> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.getMediaSegments(itemId).items
+    }.getOrDefault(emptyList())
+
+    suspend fun saveFallbackServerUrl(rawUrl: String) {
+        sessionStore.saveFallbackServerUrl(UrlUtils.normalizeServerUrl(rawUrl))
+    }
+
+    suspend fun swapToFallbackServer(expectedCurrentUrl: String? = null): Boolean = swapMutex.withLock {
+        val session = sessionStore.sessionFlow.first() ?: return@withLock false
+        val fallback = UrlUtils.normalizeServerUrl(session.fallbackServerUrl)
+        if (fallback.isBlank()) return@withLock false
+        // Another concurrent request already swapped away from the failing URL.
+        if (expectedCurrentUrl != null && session.serverUrl != expectedCurrentUrl) {
+            return@withLock true
+        }
+        cachedApi = null
+        cachedBaseUrl = null
+        sessionStore.updateServerUrl(newServerUrl = fallback, fallbackUrl = session.serverUrl)
+        true
+    }
+
+    suspend fun savePreferredAudioLang(lang: String) {
+        sessionStore.savePreferredAudioLang(lang)
+    }
+
+    suspend fun savePreferredSubtitleLang(lang: String) {
+        sessionStore.savePreferredSubtitleLang(lang)
+    }
+
+    suspend fun savePreferHls(preferHls: Boolean) {
+        sessionStore.savePreferHls(preferHls)
+    }
+
+    suspend fun saveSubtitleStyle(scale: Float, background: Boolean) {
+        sessionStore.saveSubtitleStyle(scale, background)
+    }
+
+    suspend fun saveAllowMeteredDownloads(allow: Boolean) {
+        sessionStore.saveAllowMeteredDownloads(allow)
+    }
+
+    suspend fun reportPlaybackStart(itemId: String, mediaSourceId: String?, positionMs: Long, isDirectPlay: Boolean) {
+        runCatching {
+            val (_, api) = requireSessionAndApi()
+            api.reportPlaybackStart(
+                PlaybackStartRequest(
+                    itemId = itemId,
+                    mediaSourceId = mediaSourceId,
+                    positionTicks = UrlUtils.msToTicks(positionMs),
+                    playMethod = if (isDirectPlay) "DirectPlay" else "Transcode",
+                )
+            )
+        }
+    }
+
+    suspend fun reportPlaybackProgress(
+        itemId: String,
+        mediaSourceId: String?,
+        positionMs: Long,
+        isPaused: Boolean,
+        isDirectPlay: Boolean,
+    ) {
+        runCatching {
+            val (_, api) = requireSessionAndApi()
+            api.reportPlaybackProgress(
+                PlaybackProgressRequest(
+                    itemId = itemId,
+                    mediaSourceId = mediaSourceId,
+                    positionTicks = UrlUtils.msToTicks(positionMs),
+                    isPaused = isPaused,
+                    playMethod = if (isDirectPlay) "DirectPlay" else "Transcode",
+                )
+            )
+        }
+    }
+
+    suspend fun reportPlaybackStopped(itemId: String, mediaSourceId: String?, positionMs: Long) {
+        runCatching {
+            val (_, api) = requireSessionAndApi()
+            api.reportPlaybackStopped(
+                PlaybackStopRequest(
+                    itemId = itemId,
+                    mediaSourceId = mediaSourceId,
+                    positionTicks = UrlUtils.msToTicks(positionMs),
+                )
+            )
+        }
+    }
+}
