@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -55,11 +56,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.carlos.jellyfinclient.BuildConfig
 import com.carlos.jellyfinclient.JellyfinApp
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.OfflineDownloadState
 import com.carlos.jellyfinclient.data.local.OfflineDownloadStatus
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.data.update.AppUpdater
+import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.delay
@@ -481,6 +485,91 @@ fun AccountScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // App updates via GitHub Releases
+        var checkingUpdate by remember { mutableStateOf(false) }
+        var downloadingUpdate by remember { mutableStateOf(false) }
+        var updateProgress by remember { mutableStateOf(0) }
+        var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+        var updateMessage by remember { mutableStateOf<String?>(null) }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(18.dp))
+                Text(text = "Actualizaciones (v${BuildConfig.VERSION_NAME})", style = MaterialTheme.typography.titleMedium)
+            }
+            val pending = availableUpdate
+            if (pending == null) {
+                Button(
+                    onClick = {
+                        checkingUpdate = true
+                        updateMessage = null
+                        scope.launch {
+                            AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME)
+                                .onSuccess { found ->
+                                    availableUpdate = found
+                                    if (found == null) updateMessage = "Ya tienes la última versión."
+                                }
+                                .onFailure { err ->
+                                    updateMessage = err.localizedMessage ?: "No se pudo buscar actualizaciones."
+                                }
+                            checkingUpdate = false
+                        }
+                    },
+                    enabled = !checkingUpdate,
+                    colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(if (checkingUpdate) "Buscando..." else "Buscar actualizaciones", color = Color.White)
+                }
+            } else {
+                Text(
+                    text = "Nueva versión disponible: v${pending.versionName}",
+                    style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success, fontWeight = FontWeight.SemiBold),
+                )
+                if (downloadingUpdate) {
+                    LinearProgressIndicator(
+                        progress = { (updateProgress / 100f).coerceIn(0f, 1f) },
+                        color = JellyfinColors.Primary,
+                        trackColor = Color.White.copy(alpha = 0.15f),
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)),
+                    )
+                    Text("Descargando... $updateProgress%", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    Button(
+                        onClick = {
+                            downloadingUpdate = true
+                            updateProgress = 0
+                            updateMessage = null
+                            scope.launch {
+                                AppUpdater.downloadAndInstall(context, pending) { pct -> updateProgress = pct }
+                                    .onFailure { err ->
+                                        updateMessage = err.localizedMessage ?: "Error descargando la actualización."
+                                    }
+                                downloadingUpdate = false
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.Primary),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Descargar e instalar v${pending.versionName}", fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            updateMessage?.let {
+                Text(text = it, style = MaterialTheme.typography.bodySmall)
             }
         }
 

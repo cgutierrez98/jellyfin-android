@@ -20,23 +20,32 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.carlos.jellyfinclient.BuildConfig
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.data.update.AppUpdater
+import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.launch
@@ -48,6 +57,10 @@ fun TvAccountScreen(
     onLogout: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -112,6 +125,58 @@ fun TvAccountScreen(
                         Text("Cambiar a ${session.fallbackServerUrl}", color = Color.White, style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                            val pending = availableUpdate
+                            if (pending != null) {
+                                updateMessage = "Descargando v${pending.versionName}..."
+                                scope.launch {
+                                    AppUpdater.downloadAndInstall(context, pending) { pct ->
+                                        updateMessage = "Descargando... $pct%"
+                                    }.onFailure { err ->
+                                        updateMessage = err.localizedMessage ?: "Error al actualizar"
+                                    }
+                                }
+                            } else if (!checkingUpdate) {
+                                checkingUpdate = true
+                                updateMessage = null
+                                scope.launch {
+                                    AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME)
+                                        .onSuccess { found ->
+                                            availableUpdate = found
+                                            updateMessage = if (found == null) "Ya tienes la última versión (v${BuildConfig.VERSION_NAME})" else "Disponible v${found.versionName}. Pulsa de nuevo para instalar."
+                                        }
+                                        .onFailure { err ->
+                                            updateMessage = err.localizedMessage ?: "No se pudo comprobar actualizaciones"
+                                        }
+                                    checkingUpdate = false
+                                }
+                            }
+                        })
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (availableUpdate != null) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text(
+                        text = when {
+                            checkingUpdate -> "Buscando actualizaciones..."
+                            availableUpdate != null -> "Instalar v${availableUpdate?.versionName}"
+                            else -> "Buscar actualizaciones (v${BuildConfig.VERSION_NAME})"
+                        },
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                updateMessage?.let {
+                    Text(text = it, style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Muted))
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
