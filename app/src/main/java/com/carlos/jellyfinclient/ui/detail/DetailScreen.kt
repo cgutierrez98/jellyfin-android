@@ -578,7 +578,10 @@ fun DetailScreen(
         }
 
         // Cast / Reparto horizontal row
-        val cast = detail.people.filter { it.type.equals("Actor", ignoreCase = true) || it.type.isBlank() }.take(15)
+        val cast = detail.people
+            .filter { it.type.equals("Actor", ignoreCase = true) || it.type.isBlank() }
+            .distinctBy { "${it.id}_${it.name}" }
+            .take(15)
         if (cast.isNotEmpty()) {
             item {
                 Spacer(modifier = Modifier.height(22.dp))
