@@ -123,6 +123,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
@@ -206,6 +207,8 @@ fun PlayerScreen(
     var externalSubtitles by remember { mutableStateOf<List<MediaStreamDto>>(emptyList()) }
     var lastPreparedItemId by remember { mutableStateOf<String?>(null) }
     var useDirectPlay by remember { mutableStateOf(!session.preferHls) }
+    var useSoftwareDecoder by remember { mutableStateOf(false) }
+    var showSlowBufferHint by remember { mutableStateOf(false) }
     var hlsBitrateIndex by remember { mutableIntStateOf(2) }
     var speedIndex by remember { mutableIntStateOf(1) }
     var mediaSegments by remember { mutableStateOf<List<MediaSegmentDto>>(emptyList()) }
@@ -230,7 +233,7 @@ fun PlayerScreen(
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubtitleDialog by remember { mutableStateOf(false) }
 
-    val exoPlayer = remember(session.accessToken, session.deviceId) {
+    val exoPlayer = remember(session.accessToken, session.deviceId, useSoftwareDecoder) {
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -251,6 +254,27 @@ fun PlayerScreen(
         val dataSourceFactory = DefaultDataSource.Factory(context, httpDataSourceFactory)
         val renderersFactory = DefaultRenderersFactory(context)
             .setEnableDecoderFallback(true)
+            .apply {
+                if (useSoftwareDecoder) {
+                    setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val all = MediaCodecSelector.DEFAULT.getDecoderInfos(
+                            mimeType,
+                            requiresSecureDecoder,
+                            requiresTunnelingDecoder,
+                        )
+                        if (mimeType.startsWith("video/")) {
+                            val sw = all.filter {
+                                it.softwareOnly ||
+                                    it.name.startsWith("c2.android.", ignoreCase = true) ||
+                                    it.name.startsWith("OMX.google.", ignoreCase = true)
+                            }
+                            if (sw.isNotEmpty()) sw + all.filterNot { it in sw } else all
+                        } else {
+                            all
+                        }
+                    }
+                }
+            }
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
             .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
@@ -259,6 +283,24 @@ fun PlayerScreen(
             .apply {
                 playWhenReady = true
             }
+    }
+
+    // Release each ExoPlayer instance cleanly when recreated (HW <-> SW) or leaving screen
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            exoPlayer.release()
+        }
+    }
+
+    // Show a quick SW-decoder hint if initial buffering stalls for > 6 seconds on HW decoder
+    LaunchedEffect(isBuffering, errorMessage, useSoftwareDecoder) {
+        if (isBuffering && errorMessage == null && !useSoftwareDecoder) {
+            showSlowBufferHint = false
+            delay(6_000)
+            showSlowBufferHint = true
+        } else {
+            showSlowBufferHint = false
+        }
     }
 
     // Lock landscape + immersive fullscreen + keep screen awake while in PlayerScreen
@@ -273,8 +315,8 @@ fun PlayerScreen(
         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
 
         onDispose {
-            val stopPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-            val totalDur = exoPlayer.duration.coerceAtLeast(0L)
+            val stopPos = positionMs.coerceAtLeast(0L)
+            val totalDur = durationMs.coerceAtLeast(0L)
             if (isPlayingOffline) {
                 offlineDownloads.updatePlaybackProgress(activeItemId, stopPos, totalDur)
             } else {
@@ -282,7 +324,6 @@ fun PlayerScreen(
                     repository.reportPlaybackStopped(activeItemId, mediaSourceId, stopPos)
                 }
             }
-            exoPlayer.release()
             window?.let {
                 it.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val lp = it.attributes
@@ -520,13 +561,13 @@ fun PlayerScreen(
 
     // Prepare media source whenever item, mode or HLS bitrate changes
     val selectedBitrate = hlsBitrateOptions[hlsBitrateIndex].first
-    LaunchedEffect(activeItemId, mediaSourceId, useDirectPlay, selectedBitrate) {
+    LaunchedEffect(exoPlayer, activeItemId, mediaSourceId, useDirectPlay, selectedBitrate) {
         val localFile = offlineDownloads.getLocalFileIfExists(activeItemId)
         if (localFile != null) {
             isPlayingOffline = true
             val offlineEntry = offlineDownloads.getEntry(activeItemId)
-            val resumeFrom = if (exoPlayer.currentPosition > 1_000L && lastPreparedItemId == activeItemId) {
-                exoPlayer.currentPosition
+            val resumeFrom = if (lastPreparedItemId == activeItemId && positionMs > 1_000L) {
+                positionMs
             } else {
                 activeStartMs
             }
@@ -563,8 +604,8 @@ fun PlayerScreen(
         isPlayingOffline = false
 
         val sourceId = mediaSourceId ?: return@LaunchedEffect
-        val resumeFrom = if (exoPlayer.currentPosition > 1_000L && lastPreparedItemId == activeItemId) {
-            exoPlayer.currentPosition
+        val resumeFrom = if (lastPreparedItemId == activeItemId && positionMs > 1_000L) {
+            positionMs
         } else {
             activeStartMs
         }
@@ -779,6 +820,9 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                if (view.player !== exoPlayer) {
+                    view.player = exoPlayer
+                }
                 view.keepScreenOn = true
                 view.resizeMode = currentResize.first
                 view.subtitleView?.let { subView ->
@@ -823,19 +867,40 @@ fun PlayerScreen(
         }
 
         if (isBuffering && errorMessage == null) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(58.dp)
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.5f)),
-                contentAlignment = Alignment.Center,
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                CircularProgressIndicator(
-                    color = JellyfinColors.PrimaryLight,
-                    strokeWidth = 3.dp,
-                    modifier = Modifier.size(34.dp),
-                )
+                Box(
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.5f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    CircularProgressIndicator(
+                        color = JellyfinColors.PrimaryLight,
+                        strokeWidth = 3.dp,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+                if (showSlowBufferHint && !isInPipMode) {
+                    Box(
+                        modifier = Modifier
+                            .tvFocusable(shape = RoundedCornerShape(50), onClick = { useSoftwareDecoder = true })
+                            .clip(RoundedCornerShape(50))
+                            .background(JellyfinColors.Glass)
+                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "¿No arranca? Probar decodificador SW",
+                            color = Color.White,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
             }
         }
 
@@ -1013,6 +1078,11 @@ fun PlayerScreen(
                                     speedIndex = (speedIndex + 1) % playbackSpeeds.size
                                     exoPlayer.setPlaybackSpeed(playbackSpeeds[speedIndex])
                                 },
+                            )
+                            GlassPillButton(
+                                icon = null,
+                                label = if (useSoftwareDecoder) "SW" else "HW",
+                                onClick = { useSoftwareDecoder = !useSoftwareDecoder },
                             )
                             GlassPillButton(
                                 icon = null,
