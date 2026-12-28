@@ -34,6 +34,10 @@ data class AvailableUpdate(
     val downloadUrl: String,
 )
 
+object AppUpdateState {
+    val availableUpdate = kotlinx.coroutines.flow.MutableStateFlow<AvailableUpdate?>(null)
+}
+
 object AppUpdater {
     const val REPO_OWNER = "cgutierrez98"
     const val REPO_NAME = "jellyfin-android"

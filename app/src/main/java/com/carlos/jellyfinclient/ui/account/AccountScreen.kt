@@ -62,6 +62,7 @@ import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.OfflineDownloadState
 import com.carlos.jellyfinclient.data.local.OfflineDownloadStatus
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
@@ -609,8 +610,12 @@ fun AccountScreen(
         var checkingUpdate by remember { mutableStateOf(false) }
         var downloadingUpdate by remember { mutableStateOf(false) }
         var updateProgress by remember { mutableStateOf(0) }
+        val globalUpdate by AppUpdateState.availableUpdate.collectAsState()
         var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
         var updateMessage by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(globalUpdate) {
+            if (globalUpdate != null && availableUpdate == null) availableUpdate = globalUpdate
+        }
 
         Column(
             modifier = Modifier
@@ -693,6 +698,53 @@ fun AccountScreen(
             }
             updateMessage?.let {
                 Text(text = it, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+
+        // Clear cache (Coil image cache + downloaded updater APKs)
+        var cacheMessage by remember { mutableStateOf<String?>(null) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Caché temporal", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    text = cacheMessage ?: "Imágenes en caché y APKs de actualización.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Button(
+                onClick = {
+                    val freedBytes = runCatching {
+                        val dirs = listOf(File(context.cacheDir, "updates"), File(context.cacheDir, "image_cache"))
+                        var total = 0L
+                        dirs.forEach { d ->
+                            if (d.exists()) {
+                                d.walkBottomUp().forEach { f ->
+                                    if (f.isFile) {
+                                        total += f.length()
+                                        f.delete()
+                                    }
+                                }
+                            }
+                        }
+                        coil3.SingletonImageLoader.get(context).memoryCache?.clear()
+                        total
+                    }.getOrDefault(0L)
+                    cacheMessage = "Liberados ${offlineManager.formatSizeBytes(freedBytes)}"
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text("Limpiar", color = Color.White)
             }
         }
 

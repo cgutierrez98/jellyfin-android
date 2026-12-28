@@ -54,9 +54,11 @@ import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.delay
 
 private val searchFilterOptions = listOf(
-    "Todas" to "Movie,Series,Episode",
+    "Todas" to "Movie,Series,Episode,BoxSet,Playlist",
     "Películas" to "Movie",
     "Series" to "Series",
+    "Colecciones" to "BoxSet",
+    "Playlists" to "Playlist",
 )
 
 @Composable

@@ -86,8 +86,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.viewinterop.AndroidView
+import com.carlos.jellyfinclient.PipState
 import com.carlos.jellyfinclient.data.api.BaseItemDto
+import com.carlos.jellyfinclient.data.api.MediaSegmentDto
 import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
@@ -113,6 +116,9 @@ fun MpvPlayerOverlay(
     subtitle: String?,
     token: String,
     startPositionMs: Long,
+    subtitleScale: Float = 1.0f,
+    subtitleBackground: Boolean = true,
+    mediaSegments: List<MediaSegmentDto> = emptyList(),
     previousEpisode: BaseItemDto? = null,
     nextEpisode: BaseItemDto? = null,
     seasonEpisodes: List<BaseItemDto> = emptyList(),
@@ -127,6 +133,9 @@ fun MpvPlayerOverlay(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val isInPipMode by PipState.isInPipMode.collectAsState()
+    val mpvSpeeds = remember { listOf(0.75, 1.0, 1.25, 1.5, 2.0) }
+    var speedIndex by remember { mutableIntStateOf(1) }
     var showControls by remember { mutableStateOf(true) }
     var isPaused by remember { mutableStateOf(false) }
     var useHwDec by remember { mutableStateOf(false) } // Default SW FFmpeg for maximum compatibility
@@ -169,6 +178,8 @@ fun MpvPlayerOverlay(
             instance.setOptionString("keep-open", "yes")
             instance.setOptionString("force-window", "yes")
             instance.setOptionString("subs-with-matching-audio", "no")
+            instance.setOptionString("sub-scale", subtitleScale.coerceIn(0.8f, 1.6f).toString())
+            instance.setOptionString("sub-back-color", if (subtitleBackground) "#AF000000" else "#00000000")
             instance.setOptionString("ytdl", "no")
             // Never pass Authorization with commas: mpv splits http-header-fields on ','
             if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
@@ -250,6 +261,47 @@ fun MpvPlayerOverlay(
         if (mpv != null) {
             runCatching {
                 mpv.setPropertyString("hwdec", if (useHwDec) "mediacodec-copy" else "no")
+            }
+        }
+    }
+
+    // Keep mobile PiP params + RemoteActions synced for libmpv too
+    DisposableEffect(isPaused, isBuffering) {
+        val activity = context.findActivity()
+        val isPlaying = !isPaused
+        val active = isPlaying || isBuffering
+        PipState.isVideoActive = active
+        PipState.isPlaying = isPlaying
+        if (activity != null) {
+            runCatching {
+                activity.setPictureInPictureParams(
+                    PipState.buildParams(activity, isPlaying = isPlaying, autoEnter = active)
+                )
+            }
+        }
+        onDispose {
+            PipState.isVideoActive = false
+            if (activity != null) {
+                runCatching {
+                    activity.setPictureInPictureParams(
+                        PipState.buildParams(activity, isPlaying = false, autoEnter = false)
+                    )
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(mpv) {
+        if (mpv == null) return@LaunchedEffect
+        PipState.commands.collect { command ->
+            when (command) {
+                PipState.CONTROL_REWIND -> runCatching { mpv.command(arrayOf("seek", "-10", "relative")) }
+                PipState.CONTROL_FORWARD -> runCatching { mpv.command(arrayOf("seek", "10", "relative")) }
+                PipState.CONTROL_TOGGLE -> {
+                    val next = !isPaused
+                    runCatching { mpv.setPropertyBoolean("pause", next) }
+                    isPaused = next
+                }
             }
         }
     }
@@ -675,6 +727,22 @@ fun MpvPlayerOverlay(
                     }
                     Box(
                         modifier = Modifier
+                            .tvFocusable(
+                                shape = RoundedCornerShape(50),
+                                onClick = {
+                                    speedIndex = (speedIndex + 1) % mpvSpeeds.size
+                                    runCatching { mpv?.setPropertyDouble("speed", mpvSpeeds[speedIndex]) }
+                                },
+                            )
+                            .clip(RoundedCornerShape(50))
+                            .background(JellyfinColors.Glass)
+                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
+                            .padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text("${mpvSpeeds[speedIndex]}x", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                    Box(
+                        modifier = Modifier
                             .tvFocusable(shape = RoundedCornerShape(50), onClick = { useHwDec = !useHwDec })
                             .clip(RoundedCornerShape(50))
                             .background(JellyfinColors.Glass)
@@ -819,6 +887,44 @@ fun MpvPlayerOverlay(
                             showSubDialog = true
                         }
                     }
+                }
+            }
+        }
+
+        // Skip Intro / Outro / Recap button for libmpv
+        val activeSegment = mediaSegments.firstOrNull { seg ->
+            val startMs = UrlUtils.ticksToMs(seg.startTicks)
+            val endMs = UrlUtils.ticksToMs(seg.endTicks)
+            val curMs = (positionSec * 1000).toLong()
+            endMs > startMs && curMs in startMs..(endMs - 1_500L)
+        }
+        AnimatedVisibility(
+            visible = activeSegment != null && !isInPipMode && !showNextOverlay,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 24.dp, bottom = if (showControls) 96.dp else 28.dp),
+        ) {
+            activeSegment?.let { seg ->
+                val label = when (seg.type.lowercase()) {
+                    "intro" -> "Saltar intro"
+                    "outro" -> "Saltar créditos"
+                    "recap" -> "Saltar resumen"
+                    else -> "Saltar"
+                }
+                Box(
+                    modifier = Modifier
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                            val targetSec = UrlUtils.ticksToMs(seg.endTicks) / 1000.0
+                            runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                            positionSec = targetSec
+                        })
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .padding(horizontal = 18.dp, vertical = 10.dp),
+                ) {
+                    Text(label, color = Color.Black, fontWeight = FontWeight.Bold)
                 }
             }
         }

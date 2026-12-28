@@ -39,6 +39,14 @@ data class OfflineDownload(
     val createdAtMs: Long = System.currentTimeMillis(),
 )
 
+@Serializable
+data class PendingUserAction(
+    val itemId: String,
+    val type: String, // "played" or "favorite"
+    val value: Boolean,
+    val createdAtMs: Long = System.currentTimeMillis(),
+)
+
 enum class OfflineDownloadState { PENDING, DOWNLOADING, COMPLETED, FAILED }
 
 data class OfflineDownloadStatus(
@@ -53,6 +61,7 @@ class OfflineDownloadsManager(private val context: Context) {
     }
     private val lock = Any()
     private val indexFile = File(context.filesDir, "offline_downloads.json")
+    private val actionsFile = File(context.filesDir, "pending_actions.json")
     private val _downloads = MutableStateFlow<List<OfflineDownload>>(loadFromDisk())
     val downloadsFlow: StateFlow<List<OfflineDownload>> = _downloads.asStateFlow()
 
@@ -282,6 +291,45 @@ class OfflineDownloadsManager(private val context: Context) {
         if (syncedIds.isNotEmpty()) {
             persist(_downloads.value.map { if (it.itemId in syncedIds) it.copy(pendingSync = false) else it })
         }
+        syncPendingActions(repository)
+    }
+
+    private fun loadPendingActions(): List<PendingUserAction> = synchronized(lock) {
+        if (!actionsFile.exists()) return emptyList()
+        runCatching {
+            json.decodeFromString<List<PendingUserAction>>(actionsFile.readText())
+        }.getOrDefault(emptyList())
+    }
+
+    private fun savePendingActions(list: List<PendingUserAction>) = synchronized(lock) {
+        runCatching {
+            val tmp = File(actionsFile.parentFile, "${actionsFile.name}.tmp")
+            tmp.writeText(json.encodeToString(list))
+            if (!tmp.renameTo(actionsFile)) {
+                tmp.copyTo(actionsFile, overwrite = true)
+                tmp.delete()
+            }
+        }
+    }
+
+    fun queueUserAction(itemId: String, type: String, value: Boolean) {
+        val current = loadPendingActions().filterNot { it.itemId == itemId && it.type == type }
+        savePendingActions(current + PendingUserAction(itemId = itemId, type = type, value = value))
+    }
+
+    suspend fun syncPendingActions(repository: com.carlos.jellyfinclient.data.repository.JellyfinRepository) {
+        val pending = loadPendingActions()
+        if (pending.isEmpty()) return
+        val remaining = mutableListOf<PendingUserAction>()
+        pending.forEach { action ->
+            val result = when (action.type) {
+                "played" -> repository.setPlayed(action.itemId, action.value)
+                "favorite" -> repository.setFavorite(action.itemId, action.value)
+                else -> Result.success(true)
+            }
+            if (result.isFailure) remaining.add(action)
+        }
+        savePendingActions(remaining)
     }
 
     fun deleteDownload(itemId: String) {

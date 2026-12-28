@@ -18,8 +18,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import com.carlos.jellyfinclient.BuildConfig
+import com.carlos.jellyfinclient.data.update.AppUpdateState
+import com.carlos.jellyfinclient.data.update.AppUpdater
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Home
@@ -186,6 +193,13 @@ private fun AuthenticatedApp(
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
+    val pendingUpdate by AppUpdateState.availableUpdate.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->
+            AppUpdateState.availableUpdate.value = found
+        }
+    }
 
     Scaffold(
         containerColor = JellyfinColors.Background,
@@ -214,7 +228,21 @@ private fun AuthenticatedApp(
                                         }
                                     }
                                 },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                icon = {
+                                    Box {
+                                        Icon(tab.icon, contentDescription = tab.label)
+                                        if (tab.route == "account" && pendingUpdate != null) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .offset(x = 3.dp, y = (-2).dp)
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(JellyfinColors.Primary),
+                                            )
+                                        }
+                                    }
+                                },
                                 label = { Text(tab.label) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = JellyfinColors.PrimaryLight,

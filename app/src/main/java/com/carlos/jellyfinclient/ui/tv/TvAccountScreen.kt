@@ -27,6 +27,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.carlos.jellyfinclient.BuildConfig
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
+import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
@@ -59,9 +62,13 @@ fun TvAccountScreen(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var checkingUpdate by remember { mutableStateOf(false) }
+    val globalUpdate by AppUpdateState.availableUpdate.collectAsState()
     var availableUpdate by remember { mutableStateOf<AvailableUpdate?>(null) }
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var pingStatus by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(globalUpdate) {
+        if (globalUpdate != null && availableUpdate == null) availableUpdate = globalUpdate
+    }
 
     Column(
         modifier = Modifier

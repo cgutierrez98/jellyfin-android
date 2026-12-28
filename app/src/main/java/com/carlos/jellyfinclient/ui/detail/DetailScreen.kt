@@ -336,7 +336,13 @@ fun DetailScreen(
                             .size(46.dp)
                             .tvFocusable(shape = RoundedCornerShape(6.dp), onClick = {
                                 scope.launch {
-                                    repository.setFavorite(detail.id, !favorite).onSuccess { favorite = it }
+                                    val nextFav = !favorite
+                                    repository.setFavorite(detail.id, nextFav)
+                                        .onSuccess { favorite = it }
+                                        .onFailure {
+                                            favorite = nextFav
+                                            appContainer.offlineDownloads.queueUserAction(detail.id, "favorite", nextFav)
+                                        }
                                 }
                             })
                             .clip(RoundedCornerShape(6.dp))
@@ -436,7 +442,13 @@ fun DetailScreen(
                             .height(46.dp)
                             .tvFocusable(shape = RoundedCornerShape(6.dp), onClick = {
                                 scope.launch {
-                                    repository.setPlayed(detail.id, !played).onSuccess { played = it }
+                                    val nextPlayed = !played
+                                    repository.setPlayed(detail.id, nextPlayed)
+                                        .onSuccess { played = it }
+                                        .onFailure {
+                                            played = nextPlayed
+                                            appContainer.offlineDownloads.queueUserAction(detail.id, "played", nextPlayed)
+                                        }
                                 }
                             })
                             .clip(RoundedCornerShape(6.dp))

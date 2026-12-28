@@ -19,7 +19,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.offset
+import com.carlos.jellyfinclient.BuildConfig
+import com.carlos.jellyfinclient.data.update.AppUpdateState
+import com.carlos.jellyfinclient.data.update.AppUpdater
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
@@ -114,6 +120,13 @@ private fun TvAuthenticatedApp(
     val currentRoute = backStackEntry?.destination?.route
     val isPlayer = currentRoute?.startsWith("player/") == true
     val showRail = !isPlayer
+    val pendingUpdate by AppUpdateState.availableUpdate.collectAsState()
+
+    LaunchedEffect(Unit) {
+        AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->
+            AppUpdateState.availableUpdate.value = found
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -166,6 +179,16 @@ private fun TvAuthenticatedApp(
                             tint = if (selected) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
                             modifier = Modifier.size(26.dp),
                         )
+                        if (item.route == "account" && pendingUpdate != null) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .offset(x = (-8).dp, y = 8.dp)
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(JellyfinColors.Primary),
+                            )
+                        }
                     }
                 }
             }
