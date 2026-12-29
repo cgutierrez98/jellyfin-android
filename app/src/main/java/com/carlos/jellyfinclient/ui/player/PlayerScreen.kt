@@ -1809,7 +1809,7 @@ fun PlayerScreen(
 }
 
 @Composable
-private fun GlassPillButton(
+internal fun GlassPillButton(
     icon: ImageVector?,
     label: String?,
     onClick: () -> Unit,
@@ -1847,7 +1847,7 @@ private fun GlassPillButton(
 }
 
 @Composable
-private fun CinemaSeekBar(
+internal fun CinemaSeekBar(
     progress: Float,
     buffered: Float,
     isScrubbing: Boolean,

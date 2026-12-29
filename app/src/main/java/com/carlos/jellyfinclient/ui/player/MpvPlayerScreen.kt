@@ -43,7 +43,10 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PictureInPictureAlt
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.SkipNext
@@ -55,8 +58,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -73,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -137,6 +139,7 @@ fun MpvPlayerOverlay(
     val mpvSpeeds = remember { listOf(0.75, 1.0, 1.25, 1.5, 2.0) }
     var speedIndex by remember { mutableIntStateOf(1) }
     var showControls by remember { mutableStateOf(true) }
+    var controlsLocked by remember { mutableStateOf(false) }
     var isPaused by remember { mutableStateOf(false) }
     var useHwDec by remember { mutableStateOf(false) } // Default SW FFmpeg for maximum compatibility
     var isBuffering by remember { mutableStateOf(true) }
@@ -562,7 +565,7 @@ fun MpvPlayerOverlay(
         }
 
         // Touch gestures when controls are hidden
-        if (!showControls && errorMsg == null && !showNextOverlay) {
+        if (!controlsLocked && !showControls && errorMsg == null && !showNextOverlay) {
             val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
             val maxVol = remember { audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
             Row(modifier = Modifier.fillMaxSize()) {
@@ -650,8 +653,25 @@ fun MpvPlayerOverlay(
             }
         }
 
+        // Locked indicator pill
+        if (controlsLocked && !isInPipMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .size(40.dp)
+                    .tvFocusable(shape = CircleShape, onClick = { controlsLocked = false })
+                    .clip(CircleShape)
+                    .background(JellyfinColors.Glass)
+                    .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.Lock, contentDescription = "Desbloquear", tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
+
         AnimatedVisibility(
-            visible = showControls,
+            visible = showControls && !controlsLocked && !isInPipMode,
             enter = fadeIn(),
             exit = fadeOut(),
             modifier = Modifier.fillMaxSize(),
@@ -662,28 +682,30 @@ fun MpvPlayerOverlay(
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(
-                                Color.Black.copy(alpha = 0.72f),
-                                Color.Transparent,
-                                Color.Black.copy(alpha = 0.80f),
+                                Color.Black.copy(alpha = 0.78f),
+                                Color.Black.copy(alpha = 0.15f),
+                                Color.Black.copy(alpha = 0.15f),
+                                Color.Black.copy(alpha = 0.86f),
                             )
                         )
                     ),
             ) {
-                // Top bar
+                // Top bar (exact visual match with ExoPlayer)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .align(Alignment.TopCenter)
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Box(
                         modifier = Modifier
                             .size(40.dp)
                             .tvFocusable(shape = CircleShape, onClick = { onBack((positionSec * 1000).toLong()) })
                             .clip(CircleShape)
-                            .background(JellyfinColors.Glass),
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Volver", tint = Color.White)
@@ -725,48 +747,47 @@ fun MpvPlayerOverlay(
                             )
                         }
                     }
-                    Box(
-                        modifier = Modifier
-                            .tvFocusable(
-                                shape = RoundedCornerShape(50),
-                                onClick = {
-                                    speedIndex = (speedIndex + 1) % mpvSpeeds.size
-                                    runCatching { mpv?.setPropertyDouble("speed", mpvSpeeds[speedIndex]) }
-                                },
-                            )
-                            .clip(RoundedCornerShape(50))
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        Text("${mpvSpeeds[speedIndex]}x", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .tvFocusable(shape = RoundedCornerShape(50), onClick = { useHwDec = !useHwDec })
-                            .clip(RoundedCornerShape(50))
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        Text(if (useHwDec) "HW" else "SW", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .tvFocusable(
-                                shape = RoundedCornerShape(50),
-                                onClick = { onSwitchToExo((positionSec * 1000).toLong()) },
-                            )
-                            .clip(RoundedCornerShape(50))
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(50))
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                    ) {
-                        Text("ExoPlayer", color = Color.White, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
-                    }
+                    GlassPillButton(
+                        icon = null,
+                        label = "${mpvSpeeds[speedIndex]}x",
+                        onClick = {
+                            speedIndex = (speedIndex + 1) % mpvSpeeds.size
+                            runCatching { mpv?.setPropertyDouble("speed", mpvSpeeds[speedIndex]) }
+                        },
+                    )
+                    GlassPillButton(
+                        icon = null,
+                        label = if (useHwDec) "HW" else "SW",
+                        onClick = { useHwDec = !useHwDec },
+                    )
+                    GlassPillButton(
+                        icon = null,
+                        label = "ExoPlayer",
+                        onClick = { onSwitchToExo((positionSec * 1000).toLong()) },
+                    )
+                    GlassPillButton(
+                        icon = Icons.Rounded.PictureInPictureAlt,
+                        label = null,
+                        onClick = {
+                            val act = context.findActivity()
+                            if (act != null) {
+                                runCatching {
+                                    showControls = false
+                                    act.enterPictureInPictureMode(
+                                        PipState.buildParams(act, isPlaying = !isPaused, autoEnter = !isPaused)
+                                    )
+                                }
+                            }
+                        },
+                    )
+                    GlassPillButton(
+                        icon = Icons.Rounded.LockOpen,
+                        label = null,
+                        onClick = { controlsLocked = true },
+                    )
                 }
 
-                // Center controls
+                // Center controls (exact visual match with ExoPlayer)
                 Row(
                     modifier = Modifier.align(Alignment.Center),
                     verticalAlignment = Alignment.CenterVertically,
@@ -777,15 +798,16 @@ fun MpvPlayerOverlay(
                             .size(52.dp)
                             .tvFocusable(shape = CircleShape, onClick = { runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) } })
                             .clip(CircleShape)
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Replay10, contentDescription = "-10s", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                     Box(
                         modifier = Modifier
-                            .size(68.dp)
+                            .size(72.dp)
+                            .shadow(16.dp, CircleShape)
                             .focusRequester(playPauseFocus)
                             .tvFocusable(shape = CircleShape, onClick = {
                                 val next = !isPaused
@@ -800,7 +822,7 @@ fun MpvPlayerOverlay(
                             imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                             contentDescription = "Play/Pausa",
                             tint = Color.Black,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(40.dp),
                         )
                     }
                     Box(
@@ -808,15 +830,15 @@ fun MpvPlayerOverlay(
                             .size(52.dp)
                             .tvFocusable(shape = CircleShape, onClick = { runCatching { mpv?.command(arrayOf("seek", "10", "relative")) } })
                             .clip(CircleShape)
-                            .background(JellyfinColors.Glass)
-                            .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
+                            .background(Color.White.copy(alpha = 0.12f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), CircleShape),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(Icons.Rounded.Forward10, contentDescription = "+10s", tint = Color.White, modifier = Modifier.size(28.dp))
                     }
                 }
 
-                // Bottom bar: seekbar + episode/track buttons
+                // Bottom bar with exact same CinemaSeekBar + GlassPillButton row
                 val currentPosMs = (positionSec * 1000).toLong()
                 val totalDurMs = (durationSec * 1000).toLong()
                 val progress = if (isSeeking) seekFraction else if (durationSec > 0.0) (positionSec / durationSec).toFloat().coerceIn(0f, 1f) else 0f
@@ -826,6 +848,7 @@ fun MpvPlayerOverlay(
                         .fillMaxWidth()
                         .align(Alignment.BottomCenter)
                         .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -834,30 +857,38 @@ fun MpvPlayerOverlay(
                     ) {
                         Text(
                             text = UrlUtils.formatDurationMs(if (isSeeking) (totalDurMs * seekFraction).toLong() else currentPosMs),
-                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = Color.White,
+                                fontWeight = FontWeight.Medium,
+                            ),
                         )
-                        Slider(
-                            value = progress,
-                            onValueChange = {
+                        CinemaSeekBar(
+                            progress = progress,
+                            buffered = progress,
+                            isScrubbing = isSeeking,
+                            onScrubStart = { frac ->
                                 isSeeking = true
-                                seekFraction = it
+                                seekFraction = frac
                             },
-                            onValueChangeFinished = {
-                                val targetSec = durationSec * seekFraction
-                                runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
-                                positionSec = targetSec
+                            onScrubChange = { frac ->
+                                seekFraction = frac
+                            },
+                            onScrubEnd = { frac ->
+                                val targetSec = durationSec * frac
+                                if (durationSec > 0.0) {
+                                    runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                                    positionSec = targetSec
+                                }
                                 isSeeking = false
                             },
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color.White,
-                                activeTrackColor = JellyfinColors.Primary,
-                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
-                            ),
                             modifier = Modifier.weight(1f),
                         )
                         Text(
                             text = if (totalDurMs > 0) "-${UrlUtils.formatDurationMs((totalDurMs - currentPosMs).coerceAtLeast(0L))}" else "--:--",
-                            style = MaterialTheme.typography.labelMedium.copy(color = Color.White.copy(alpha = 0.85f)),
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                color = Color.White.copy(alpha = 0.85f),
+                                fontWeight = FontWeight.Medium,
+                            ),
                         )
                     }
                     Row(
@@ -866,26 +897,26 @@ fun MpvPlayerOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (previousEpisode != null) {
-                            MpvActionChip(Icons.Rounded.SkipPrevious, "Anterior") { onSelectEpisode(previousEpisode) }
+                            GlassPillButton(Icons.Rounded.SkipPrevious, "Anterior", { onSelectEpisode(previousEpisode) })
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         if (seasonEpisodes.isNotEmpty()) {
-                            MpvActionChip(Icons.Rounded.VideoLibrary, "Episodios") { showEpisodesDialog = true }
+                            GlassPillButton(Icons.Rounded.VideoLibrary, "Episodios", { showEpisodesDialog = true })
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         if (nextEpisode != null) {
-                            MpvActionChip(Icons.Rounded.SkipNext, "Siguiente") { onSelectEpisode(nextEpisode) }
+                            GlassPillButton(Icons.Rounded.SkipNext, "Siguiente", { onSelectEpisode(nextEpisode) })
                             Spacer(modifier = Modifier.width(8.dp))
                         }
-                        MpvActionChip(Icons.Rounded.Audiotrack, "Audio") {
+                        GlassPillButton(Icons.Rounded.Audiotrack, "Audio", {
                             refreshTracks()
                             showAudioDialog = true
-                        }
+                        })
                         Spacer(modifier = Modifier.width(8.dp))
-                        MpvActionChip(Icons.Rounded.Subtitles, "Subtítulos") {
+                        GlassPillButton(Icons.Rounded.Subtitles, "Subtítulos", {
                             refreshTracks()
                             showSubDialog = true
-                        }
+                        })
                     }
                 }
             }
@@ -1048,27 +1079,6 @@ fun MpvPlayerOverlay(
                 },
             )
         }
-    }
-}
-
-@Composable
-private fun MpvActionChip(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick)
-            .clip(RoundedCornerShape(10.dp))
-            .background(JellyfinColors.Glass)
-            .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(10.dp))
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(icon, contentDescription = label, tint = Color.White, modifier = Modifier.size(16.dp))
-        Text(label, color = Color.White, style = MaterialTheme.typography.labelSmall)
     }
 }
 
