@@ -11,7 +11,19 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
+
+@Serializable
+data class SavedAccount(
+    val serverUrl: String,
+    val accessToken: String,
+    val userId: String,
+    val userName: String,
+    val fallbackServerUrl: String = "",
+)
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "jellyfin_session")
 
@@ -48,6 +60,15 @@ class SessionStore(private val context: Context) {
         val ALLOW_METERED_DOWNLOADS = booleanPreferencesKey("allow_metered_downloads")
         val PREFER_MPV = booleanPreferencesKey("prefer_mpv")
         val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
+        val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
+    }
+
+    private val accountsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    val savedAccountsFlow: Flow<List<SavedAccount>> = context.dataStore.data.map { prefs ->
+        val raw = prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty()
+        if (raw.isBlank()) emptyList()
+        else runCatching { accountsJson.decodeFromString<List<SavedAccount>>(raw) }.getOrDefault(emptyList())
     }
 
     val sessionFlow: Flow<JellyfinSession?> = context.dataStore.data.map { prefs ->
@@ -95,6 +116,32 @@ class SessionStore(private val context: Context) {
             if (session.fallbackServerUrl.isNotBlank()) {
                 prefs[Keys.FALLBACK_SERVER_URL] = session.fallbackServerUrl
             }
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(it) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val entry = SavedAccount(
+                serverUrl = session.serverUrl,
+                accessToken = session.accessToken,
+                userId = session.userId,
+                userName = session.userName,
+                fallbackServerUrl = session.fallbackServerUrl,
+            )
+            val updated = currentList.filterNot {
+                it.userId == entry.userId && it.serverUrl.equals(entry.serverUrl, ignoreCase = true)
+            } + entry
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = accountsJson.encodeToString(updated)
+        }
+    }
+
+    suspend fun removeSavedAccount(account: SavedAccount) {
+        context.dataStore.edit { prefs ->
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(it) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val updated = currentList.filterNot {
+                it.userId == account.userId && it.serverUrl.equals(account.serverUrl, ignoreCase = true)
+            }
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = accountsJson.encodeToString(updated)
         }
     }
 
@@ -159,9 +206,13 @@ class SessionStore(private val context: Context) {
     suspend fun clearSession() {
         context.dataStore.edit { prefs ->
             val deviceId = prefs[Keys.DEVICE_ID]
+            val savedAccounts = prefs[Keys.SAVED_ACCOUNTS_JSON]
             prefs.clear()
             if (!deviceId.isNullOrBlank()) {
                 prefs[Keys.DEVICE_ID] = deviceId
+            }
+            if (!savedAccounts.isNullOrBlank()) {
+                prefs[Keys.SAVED_ACCOUNTS_JSON] = savedAccounts
             }
         }
     }

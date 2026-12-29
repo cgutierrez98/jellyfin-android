@@ -73,6 +73,8 @@ import com.carlos.jellyfinclient.ui.home.HomeScreen
 import com.carlos.jellyfinclient.ui.libraries.LibrariesScreen
 import com.carlos.jellyfinclient.ui.libraries.LibraryItemsScreen
 import com.carlos.jellyfinclient.ui.login.LoginScreen
+import com.carlos.jellyfinclient.PipState
+import com.carlos.jellyfinclient.ui.person.PersonItemsScreen
 import com.carlos.jellyfinclient.ui.player.PlayerScreen
 import com.carlos.jellyfinclient.ui.search.SearchScreen
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
@@ -199,6 +201,13 @@ private fun AuthenticatedApp(
         AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->
             AppUpdateState.availableUpdate.value = found
         }
+    }
+
+    val widgetResumeTarget by PipState.pendingResumeTarget.collectAsState()
+    LaunchedEffect(widgetResumeTarget) {
+        val target = widgetResumeTarget ?: return@LaunchedEffect
+        PipState.clearPendingResumeTarget()
+        navController.navigate("player/${target.first}?startMs=${target.second}")
     }
 
     Scaffold(
@@ -339,6 +348,29 @@ private fun AuthenticatedApp(
                     onBack = { navController.popBackStack() },
                     onPlayItem = { id, startMs -> navController.navigate("player/$id?startMs=$startMs") },
                     onOpenDetail = { id -> navController.navigate("detail/$id") },
+                    onOpenPerson = { pId, pName ->
+                        navController.navigate("person/$pId?name=${Uri.encode(pName)}")
+                    },
+                )
+            }
+            composable(
+                route = "person/{personId}?name={name}",
+                arguments = listOf(
+                    navArgument("personId") { type = NavType.StringType },
+                    navArgument("name") { type = NavType.StringType; defaultValue = "Reparto" },
+                ),
+                enterTransition = { slideInHorizontally(tween(260)) { it / 6 } + fadeIn(tween(240)) },
+                exitTransition = { fadeOut(tween(180)) },
+                popEnterTransition = { fadeIn(tween(200)) },
+                popExitTransition = { slideOutHorizontally(tween(240)) { it / 6 } + fadeOut(tween(200)) },
+            ) { entry ->
+                PersonItemsScreen(
+                    repository = container.repository,
+                    serverUrl = activeSession.serverUrl,
+                    personId = entry.arguments?.getString("personId").orEmpty(),
+                    personName = entry.arguments?.getString("name").orEmpty(),
+                    onOpenDetail = { id -> navController.navigate("detail/$id") },
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(

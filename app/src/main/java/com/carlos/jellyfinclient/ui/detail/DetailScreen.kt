@@ -87,6 +87,7 @@ fun DetailScreen(
     onBack: () -> Unit,
     onPlayItem: (itemId: String, startMs: Long) -> Unit,
     onOpenDetail: (String) -> Unit = {},
+    onOpenPerson: (personId: String, personName: String) -> Unit = { _, _ -> },
 ) {
     var item by remember(itemId) { mutableStateOf<BaseItemDto?>(null) }
     var seasons by remember(itemId) { mutableStateOf<List<BaseItemDto>>(emptyList()) }
@@ -632,7 +633,11 @@ fun DetailScreen(
                 ) {
                     items(cast, key = { "${it.id}_${it.name}" }) { person ->
                         Column(
-                            modifier = Modifier.width(74.dp),
+                            modifier = Modifier
+                                .width(74.dp)
+                                .clickable(enabled = person.id.isNotBlank()) {
+                                    onOpenPerson(person.id, person.name)
+                                },
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
                             val personImg = if (!person.primaryImageTag.isNullOrBlank() && person.id.isNotBlank()) {

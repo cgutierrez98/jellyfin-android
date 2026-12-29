@@ -748,6 +748,59 @@ fun AccountScreen(
             }
         }
 
+        // Saved accounts switcher (multi-user / multi-server)
+        val savedAccounts by repository.savedAccountsFlow.collectAsState(initial = emptyList())
+        if (savedAccounts.size > 1) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(JellyfinColors.Surface)
+                    .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(text = "Cuentas guardadas (${savedAccounts.size})", style = MaterialTheme.typography.titleMedium)
+                savedAccounts.forEach { acc ->
+                    val isCurrent = acc.userId == session.userId && acc.serverUrl.equals(session.serverUrl, ignoreCase = true)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isCurrent) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                            .clickable(enabled = !isCurrent) {
+                                scope.launch { repository.switchToSavedAccount(acc) }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = acc.userName,
+                                style = MaterialTheme.typography.bodyMedium.copy(
+                                    color = if (isCurrent) JellyfinColors.PrimaryLight else Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                            Text(text = acc.serverUrl, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (isCurrent) {
+                            Text("Activa", style = MaterialTheme.typography.labelSmall.copy(color = JellyfinColors.Success))
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Eliminar cuenta",
+                                tint = JellyfinColors.Muted,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable { scope.launch { repository.removeSavedAccount(acc) } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Logout row
         Row(
             modifier = Modifier

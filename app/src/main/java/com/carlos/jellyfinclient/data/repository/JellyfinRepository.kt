@@ -10,6 +10,7 @@ import com.carlos.jellyfinclient.data.api.PlaybackStartRequest
 import com.carlos.jellyfinclient.data.api.PlaybackStopRequest
 import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.data.local.JellyfinSession
+import com.carlos.jellyfinclient.data.local.SavedAccount
 import com.carlos.jellyfinclient.data.local.SessionStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -34,6 +35,7 @@ class JellyfinRepository(
     private val sessionStore: SessionStore,
 ) {
     val sessionFlow: Flow<JellyfinSession?> = sessionStore.sessionFlow
+    val savedAccountsFlow: Flow<List<SavedAccount>> = sessionStore.savedAccountsFlow
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -184,17 +186,62 @@ class JellyfinRepository(
         sortBy: String = "SortName",
         sortOrder: String = "Ascending",
         filters: String? = null,
+        genres: String? = null,
+        years: String? = null,
     ): Result<List<BaseItemDto>> = withFallback { session, api ->
         api.getItems(
             userId = session.userId,
             parentId = parentId,
             includeItemTypes = "Movie,Series,Video",
             filters = filters,
+            genres = genres,
+            years = years,
             sortBy = sortBy,
             sortOrder = sortOrder,
             startIndex = startIndex,
             limit = limit,
         ).items
+    }
+
+    suspend fun getItemsByPerson(personId: String): Result<List<BaseItemDto>> = withFallback { session, api ->
+        api.getItems(
+            userId = session.userId,
+            personIds = personId,
+            includeItemTypes = "Movie,Series",
+            limit = 40,
+        ).items
+    }
+
+    suspend fun getRandomUnplayedItem(parentId: String? = null): Result<BaseItemDto?> = withFallback { session, api ->
+        api.getItems(
+            userId = session.userId,
+            parentId = parentId,
+            includeItemTypes = "Movie,Series",
+            filters = "IsUnplayed",
+            sortBy = "Random",
+            limit = 1,
+        ).items.firstOrNull()
+    }
+
+    suspend fun switchToSavedAccount(account: SavedAccount) {
+        val deviceId = sessionStore.getOrCreateDeviceId()
+        cachedApi = null
+        cachedBaseUrl = null
+        cachedToken = null
+        sessionStore.saveSession(
+            JellyfinSession(
+                serverUrl = account.serverUrl,
+                accessToken = account.accessToken,
+                userId = account.userId,
+                userName = account.userName,
+                deviceId = deviceId,
+                fallbackServerUrl = account.fallbackServerUrl,
+            )
+        )
+    }
+
+    suspend fun removeSavedAccount(account: SavedAccount) {
+        sessionStore.removeSavedAccount(account)
     }
 
     suspend fun search(

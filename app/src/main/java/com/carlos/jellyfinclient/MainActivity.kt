@@ -52,6 +52,17 @@ object PipState {
         _commands.tryEmit(command)
     }
 
+    private val _pendingResumeTarget = MutableStateFlow<Pair<String, Long>?>(null)
+    val pendingResumeTarget: StateFlow<Pair<String, Long>?> = _pendingResumeTarget
+
+    fun setPendingResumeTarget(itemId: String, posMs: Long) {
+        _pendingResumeTarget.value = itemId to posMs
+    }
+
+    fun clearPendingResumeTarget() {
+        _pendingResumeTarget.value = null
+    }
+
     fun buildParams(context: Context, isPlaying: Boolean, autoEnter: Boolean = isPlaying): PictureInPictureParams {
         fun action(requestCode: Int, control: String, iconRes: Int, title: String): RemoteAction {
             val intent = Intent(ACTION_PIP_CONTROL).apply {
@@ -92,6 +103,11 @@ object PipState {
 }
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        const val EXTRA_RESUME_ITEM_ID = "extra_resume_item_id"
+        const val EXTRA_RESUME_POS_MS = "extra_resume_pos_ms"
+    }
+
     private var isTv: Boolean = false
 
     private val pipReceiver = object : BroadcastReceiver() {
@@ -106,6 +122,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as JellyfinApp
         isTv = isTvDevice()
+        handleResumeIntent(intent)
 
         ContextCompat.registerReceiver(
             this,
@@ -122,6 +139,20 @@ class MainActivity : ComponentActivity() {
                     JellyfinNavHost(container = app.container)
                 }
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleResumeIntent(intent)
+    }
+
+    private fun handleResumeIntent(intent: Intent?) {
+        val itemId = intent?.getStringExtra(EXTRA_RESUME_ITEM_ID).orEmpty()
+        if (itemId.isNotBlank()) {
+            val posMs = intent?.getLongExtra(EXTRA_RESUME_POS_MS, 0L) ?: 0L
+            PipState.setPendingResumeTarget(itemId, posMs)
+            intent?.removeExtra(EXTRA_RESUME_ITEM_ID)
         }
     }
 

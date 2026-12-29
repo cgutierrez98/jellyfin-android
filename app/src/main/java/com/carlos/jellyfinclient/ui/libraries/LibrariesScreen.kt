@@ -239,6 +239,8 @@ fun LibraryItemsScreen(
     var selectedSort by remember { mutableStateOf(librarySortOptions[0]) }
     var onlyUnplayed by remember { mutableStateOf(false) }
     var onlyFavorites by remember { mutableStateOf(false) }
+    var selectedGenre by remember { mutableStateOf<String?>(null) }
+    var selectedYear by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var loadingMore by remember { mutableStateOf(false) }
     var hasMore by remember { mutableStateOf(true) }
@@ -266,6 +268,8 @@ fun LibraryItemsScreen(
                 sortBy = selectedSort.sortBy,
                 sortOrder = selectedSort.sortOrder,
                 filters = currentFilter(),
+                genres = selectedGenre,
+                years = selectedYear,
             )
                 .onSuccess { page ->
                     items = page
@@ -287,6 +291,8 @@ fun LibraryItemsScreen(
                 sortBy = selectedSort.sortBy,
                 sortOrder = selectedSort.sortOrder,
                 filters = currentFilter(),
+                genres = selectedGenre,
+                years = selectedYear,
             )
                 .onSuccess { page ->
                     items = (items + page).distinctBy { it.id }
@@ -303,7 +309,7 @@ fun LibraryItemsScreen(
         }
     }
 
-    LaunchedEffect(libraryId, selectedSort, onlyUnplayed, onlyFavorites) { loadInitial() }
+    LaunchedEffect(libraryId, selectedSort, onlyUnplayed, onlyFavorites, selectedGenre, selectedYear) { loadInitial() }
     LaunchedEffect(shouldLoadMore) {
         if (shouldLoadMore) loadMore()
     }
@@ -386,6 +392,61 @@ fun LibraryItemsScreen(
                     selected = onlyFavorites,
                     onClick = { onlyFavorites = !onlyFavorites },
                     label = { Text("Favoritos") },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = JellyfinColors.Surface,
+                        labelColor = JellyfinColors.Muted,
+                        selectedContainerColor = JellyfinColors.PrimarySoft,
+                        selectedLabelColor = JellyfinColors.PrimaryLight,
+                    ),
+                )
+            }
+            item {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        scope.launch {
+                            repository.getRandomUnplayedItem(libraryId).onSuccess { pick ->
+                                if (pick != null) onOpenDetail(pick.id)
+                            }
+                        }
+                    },
+                    label = { Text("Sorpréndeme") },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = JellyfinColors.PrimarySoft,
+                        labelColor = JellyfinColors.PrimaryLight,
+                    ),
+                )
+            }
+        }
+        val genreOptions = listOf("Acción", "Comedia", "Drama", "Ciencia ficción", "Suspense", "Terror", "Animación")
+        val yearOptions = listOf("2026", "2025", "2024", "2023", "2020")
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(genreOptions) { genre ->
+                val active = selectedGenre == genre
+                FilterChip(
+                    selected = active,
+                    onClick = { selectedGenre = if (active) null else genre },
+                    label = { Text(genre) },
+                    shape = RoundedCornerShape(10.dp),
+                    colors = FilterChipDefaults.filterChipColors(
+                        containerColor = JellyfinColors.Surface,
+                        labelColor = JellyfinColors.Muted,
+                        selectedContainerColor = JellyfinColors.PrimarySoft,
+                        selectedLabelColor = JellyfinColors.PrimaryLight,
+                    ),
+                )
+            }
+            items(yearOptions) { yr ->
+                val active = selectedYear == yr
+                FilterChip(
+                    selected = active,
+                    onClick = { selectedYear = if (active) null else yr },
+                    label = { Text(yr) },
                     shape = RoundedCornerShape(10.dp),
                     colors = FilterChipDefaults.filterChipColors(
                         containerColor = JellyfinColors.Surface,

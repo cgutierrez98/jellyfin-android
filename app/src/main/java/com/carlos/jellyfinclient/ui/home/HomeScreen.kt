@@ -72,6 +72,7 @@ import com.carlos.jellyfinclient.ui.components.ShimmerBox
 import com.carlos.jellyfinclient.ui.components.rememberCrossfadeRequest
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
+import com.carlos.jellyfinclient.widget.ResumeWidgetStore
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,6 +102,20 @@ fun HomeScreen(
                 .onSuccess {
                     feed = it
                     offlineManager.syncPendingProgress(repository)
+                    it.resumeItems.firstOrNull()?.let { first ->
+                        val sub = if (first.seriesName != null) {
+                            "${first.seriesName} • T${first.parentIndexNumber ?: 1}:E${first.indexNumber ?: 1}"
+                        } else {
+                            first.productionYear?.toString() ?: "Película"
+                        }
+                        ResumeWidgetStore.saveLatest(
+                            context = context,
+                            itemId = first.id,
+                            title = first.name,
+                            subtitle = sub,
+                            positionMs = UrlUtils.ticksToMs(first.userData?.playbackPositionTicks ?: 0L),
+                        )
+                    }
                 }
                 .onFailure { if (feed == null) error = it.toUserFriendlyMessage("Error cargando inicio") }
             loading = false
@@ -242,7 +257,30 @@ fun HomeScreen(
                         Text(
                             text = "Para ti",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            modifier = Modifier.weight(1f),
                         )
+                        Box(
+                            modifier = Modifier
+                                .tvFocusable(shape = RoundedCornerShape(50), onClick = {
+                                    scope.launch {
+                                        repository.getRandomUnplayedItem().onSuccess { pick ->
+                                            if (pick != null) onOpenDetail(pick.id)
+                                        }
+                                    }
+                                })
+                                .clip(RoundedCornerShape(50))
+                                .background(JellyfinColors.PrimarySoft)
+                                .border(1.dp, JellyfinColors.Primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = "Sorpréndeme",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = JellyfinColors.PrimaryLight,
+                                    fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
                     }
                 }
             }

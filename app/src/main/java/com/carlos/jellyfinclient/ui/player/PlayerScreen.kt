@@ -125,6 +125,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
@@ -286,9 +287,16 @@ fun PlayerScreen(
             }
     }
 
-    // Release each ExoPlayer instance cleanly when recreated (HW <-> SW) or leaving screen
+    // Release each ExoPlayer instance cleanly when recreated (HW <-> SW) or leaving screen,
+    // and expose a MediaSession for lock screen / Bluetooth headset / watch controls.
     DisposableEffect(exoPlayer) {
+        val mediaSession = runCatching {
+            MediaSession.Builder(context, exoPlayer)
+                .setId("jellyfin_player_${System.nanoTime()}")
+                .build()
+        }.getOrNull()
         onDispose {
+            runCatching { mediaSession?.release() }
             exoPlayer.release()
         }
     }

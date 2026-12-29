@@ -210,6 +210,28 @@ fun TvAccountScreen(
                     )
                 }
 
+                val savedAccounts by repository.savedAccountsFlow.collectAsState(initial = emptyList())
+                if (savedAccounts.size > 1) {
+                    savedAccounts.filterNot {
+                        it.userId == session.userId && it.serverUrl.equals(session.serverUrl, ignoreCase = true)
+                    }.forEach { acc ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                    scope.launch { repository.switchToSavedAccount(acc) }
+                                })
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(JellyfinColors.SurfaceElevated)
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Usar ${acc.userName}", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
