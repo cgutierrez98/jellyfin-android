@@ -158,7 +158,8 @@ class OfflineDownloadsManager(private val context: Context) {
         val mediaSource = item.mediaSources.firstOrNull()
         val ext = mediaSource?.container
             ?.substringBefore(',')
-            ?.trim()
+            ?.replace(Regex("[^a-zA-Z0-9]"), "")
+            ?.lowercase()
             ?.takeIf { it.isNotBlank() && it.length <= 5 }
             ?: "mp4"
         val safeTitle = item.name.replace(Regex("[^a-zA-Z0-9._-]"), "_").take(40)

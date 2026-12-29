@@ -1,5 +1,6 @@
 package com.carlos.jellyfinclient.data.repository
 
+import com.carlos.jellyfinclient.BuildConfig
 import com.carlos.jellyfinclient.data.api.AuthHeaderInterceptor
 import com.carlos.jellyfinclient.data.api.AuthenticateByNameRequest
 import com.carlos.jellyfinclient.data.api.BaseItemDto
@@ -64,7 +65,11 @@ class JellyfinRepository(
             return existing
         }
         val logging = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.BASIC
+            level = if (BuildConfig.DEBUG) {
+                HttpLoggingInterceptor.Level.BASIC
+            } else {
+                HttpLoggingInterceptor.Level.NONE
+            }
         }
         val okHttp = OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)

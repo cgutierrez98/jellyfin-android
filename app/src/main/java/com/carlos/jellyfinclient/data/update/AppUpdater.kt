@@ -92,6 +92,10 @@ object AppUpdater {
                 }
                 val apkAsset = release.assets.firstOrNull { it.name.endsWith(".apk", ignoreCase = true) }
                     ?: error("La release ${release.tagName} no contiene ningún APK")
+                val expectedPrefix = "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/"
+                require(apkAsset.browserDownloadUrl.startsWith(expectedPrefix)) {
+                    "URL de descarga no válida: ${apkAsset.browserDownloadUrl}"
+                }
                 AvailableUpdate(
                     versionName = release.tagName.removePrefix("v").removePrefix("V"),
                     title = release.name.ifBlank { release.tagName },

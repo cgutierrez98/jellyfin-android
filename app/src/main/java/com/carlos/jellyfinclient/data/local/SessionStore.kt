@@ -66,14 +66,14 @@ class SessionStore(private val context: Context) {
     private val accountsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     val savedAccountsFlow: Flow<List<SavedAccount>> = context.dataStore.data.map { prefs ->
-        val raw = prefs[Keys.SAVED_ACCOUNTS_JSON].orEmpty()
+        val raw = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let { SecureCrypto.decrypt(it) }.orEmpty()
         if (raw.isBlank()) emptyList()
         else runCatching { accountsJson.decodeFromString<List<SavedAccount>>(raw) }.getOrDefault(emptyList())
     }
 
     val sessionFlow: Flow<JellyfinSession?> = context.dataStore.data.map { prefs ->
         val serverUrl = prefs[Keys.SERVER_URL]
-        val token = prefs[Keys.ACCESS_TOKEN]
+        val token = prefs[Keys.ACCESS_TOKEN]?.let { SecureCrypto.decrypt(it) }
         val userId = prefs[Keys.USER_ID]
         val deviceId = prefs[Keys.DEVICE_ID]
         if (serverUrl.isNullOrBlank() || token.isNullOrBlank() || userId.isNullOrBlank() || deviceId.isNullOrBlank()) {
@@ -109,7 +109,7 @@ class SessionStore(private val context: Context) {
     suspend fun saveSession(session: JellyfinSession) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SERVER_URL] = session.serverUrl
-            prefs[Keys.ACCESS_TOKEN] = session.accessToken
+            prefs[Keys.ACCESS_TOKEN] = SecureCrypto.encrypt(session.accessToken)
             prefs[Keys.USER_ID] = session.userId
             prefs[Keys.USER_NAME] = session.userName
             prefs[Keys.DEVICE_ID] = session.deviceId
@@ -117,7 +117,7 @@ class SessionStore(private val context: Context) {
                 prefs[Keys.FALLBACK_SERVER_URL] = session.fallbackServerUrl
             }
             val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
-                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(it) }.getOrDefault(emptyList())
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
             }.orEmpty()
             val entry = SavedAccount(
                 serverUrl = session.serverUrl,
@@ -129,19 +129,19 @@ class SessionStore(private val context: Context) {
             val updated = currentList.filterNot {
                 it.userId == entry.userId && it.serverUrl.equals(entry.serverUrl, ignoreCase = true)
             } + entry
-            prefs[Keys.SAVED_ACCOUNTS_JSON] = accountsJson.encodeToString(updated)
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
         }
     }
 
     suspend fun removeSavedAccount(account: SavedAccount) {
         context.dataStore.edit { prefs ->
             val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
-                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(it) }.getOrDefault(emptyList())
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
             }.orEmpty()
             val updated = currentList.filterNot {
                 it.userId == account.userId && it.serverUrl.equals(account.serverUrl, ignoreCase = true)
             }
-            prefs[Keys.SAVED_ACCOUNTS_JSON] = accountsJson.encodeToString(updated)
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
         }
     }
 

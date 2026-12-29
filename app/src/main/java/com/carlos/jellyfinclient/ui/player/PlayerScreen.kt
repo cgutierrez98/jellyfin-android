@@ -241,7 +241,7 @@ fun PlayerScreen(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .build()
         val httpDataSourceFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
+            .setAllowCrossProtocolRedirects(false)
             .setConnectTimeoutMs(20_000)
             .setReadTimeoutMs(30_000)
             .setDefaultRequestProperties(
