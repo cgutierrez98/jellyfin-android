@@ -1,21 +1,72 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="320dp"
     android:height="180dp"
     android:viewportWidth="320"
     android:viewportHeight="180">
-    <!-- Pure black background -->
+    <!-- Deep cinematic obsidian background with crimson radial glow -->
+    <path android:pathData="M0,0h320v180h-320z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="160"
+                android:centerY="84"
+                android:gradientRadius="165"
+                android:type="radial">
+                <item
+                    android:color="#FF2D0A0E"
+                    android:offset="0" />
+                <item
+                    android:color="#FF111115"
+                    android:offset="0.58" />
+                <item
+                    android:color="#FF050507"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Bottom red accent glow line -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M0,0h320v180h-320z" />
-    <!-- Subtle red accent strip at bottom -->
+        android:fillColor="#FFE50914"
+        android:pathData="M0,173h320v7h-320z" />
+
+    <!-- Subtle glow halo behind the emblem -->
     <path
-        android:fillColor="#E50914"
-        android:pathData="M0,170h320v10h-320z" />
-    <!-- Stylized red play/J triangle emblem -->
+        android:fillColor="#00000000"
+        android:pathData="M192.5,56.5 A44,44 0 1,0 192.5,115.5"
+        android:strokeAlpha="0.32"
+        android:strokeColor="#FFE50914"
+        android:strokeLineCap="round"
+        android:strokeWidth="23" />
+
+    <!-- Bold geometric 'C' arc centered on banner -->
     <path
-        android:fillColor="#E50914"
-        android:pathData="M160,36 L206,124 L114,124 Z" />
+        android:fillColor="#00000000"
+        android:pathData="M192.5,56.5 A44,44 0 1,0 192.5,115.5"
+        android:strokeLineCap="round"
+        android:strokeWidth="16">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="198"
+                android:endY="124"
+                android:startX="116"
+                android:startY="46"
+                android:type="linear">
+                <item
+                    android:color="#FFFF3B45"
+                    android:offset="0" />
+                <item
+                    android:color="#FFE50914"
+                    android:offset="0.55" />
+                <item
+                    android:color="#FFA6040C"
+                    android:offset="1" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Crisp white play triangle inside the C aperture -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M160,68 L184,112 L136,112 Z" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M153,66 C153,63.2 156,61.5 158.4,63 L190,82.5 C192.4,83.9 192.4,87.1 190,88.5 L158.4,108 C156,109.5 153,107.8 153,105 Z" />
 </vector>
