@@ -2,6 +2,7 @@ package com.carlos.jellyfinclient.ui.tv
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,6 +64,7 @@ fun TvSearchScreen(
     var filterIndex by remember { mutableIntStateOf(0) }
     var results by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var focusedPreviewItem by remember { mutableStateOf<BaseItemDto?>(null) }
 
     LaunchedEffect(query, filterIndex) {
         if (query.trim().length < 2) {
@@ -76,6 +78,7 @@ fun TvSearchScreen(
         searching = false
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -143,7 +146,7 @@ fun TvSearchScreen(
                 Text("Sin resultados para \"$query\"", style = MaterialTheme.typography.bodyMedium.copy(color = JellyfinColors.Muted))
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(5),
-                contentPadding = PaddingValues(top = 6.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(top = 6.dp, bottom = 170.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -152,10 +155,16 @@ fun TvSearchScreen(
                         item = item,
                         serverUrl = serverUrl,
                         onClick = { onOpenDetail(item.id) },
+                        onFocusChanged = { focused ->
+                            if (focused) focusedPreviewItem = item
+                            else if (focusedPreviewItem?.id == item.id) focusedPreviewItem = null
+                        },
                     )
                 }
             }
         }
         Spacer(modifier = Modifier.height(4.dp))
+    }
+    TvPosterPreviewOverlay(focusedItem = focusedPreviewItem, serverUrl = serverUrl)
     }
 }

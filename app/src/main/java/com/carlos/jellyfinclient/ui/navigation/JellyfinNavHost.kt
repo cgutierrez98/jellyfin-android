@@ -291,6 +291,7 @@ private fun AuthenticatedApp(
         AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->
             AppUpdateState.availableUpdate.value = found
         }
+        container.repository.selectFastestServer()
     }
 
     val widgetResumeTarget by PipState.pendingResumeTarget.collectAsState()

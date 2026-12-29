@@ -14,6 +14,7 @@ import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.SavedAccount
 import com.carlos.jellyfinclient.data.local.SessionStore
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -273,6 +274,10 @@ class JellyfinRepository(
         sessionStore.saveSmartDownloads(enabled)
     }
 
+    suspend fun saveNewEpisodeAlerts(enabled: Boolean) {
+        sessionStore.saveNewEpisodeAlerts(enabled)
+    }
+
     suspend fun search(
         query: String,
         includeItemTypes: String = "Movie,Series,Episode",
@@ -447,6 +452,37 @@ class JellyfinRepository(
 
     suspend fun saveAppSkin(skinId: String) {
         sessionStore.saveAppSkin(skinId)
+    }
+
+    /**
+     * Pings both the active server URL and fallback URL in parallel on startup,
+     * automatically switching to whichever responds faster (with a 15ms hysteresis).
+     */
+    suspend fun selectFastestServer(): String? = kotlinx.coroutines.coroutineScope {
+        val session = sessionStore.sessionFlow.first() ?: return@coroutineScope null
+        val fallback = session.fallbackServerUrl.trim()
+        if (fallback.isBlank() || fallback.equals(session.serverUrl, ignoreCase = true)) {
+            return@coroutineScope null
+        }
+        val currentDeferred = async { pingServer(session.serverUrl).getOrNull() }
+        val fallbackDeferred = async { pingServer(fallback).getOrNull() }
+        val currentMs = currentDeferred.await()
+        val fallbackMs = fallbackDeferred.await()
+
+        val shouldSwap = fallbackMs != null && (currentMs == null || fallbackMs + 15L < currentMs)
+        if (shouldSwap) {
+            swapMutex.withLock {
+                val latest = sessionStore.sessionFlow.first() ?: return@withLock
+                if (latest.serverUrl == session.serverUrl) {
+                    cachedApi = null
+                    cachedBaseUrl = null
+                    cachedToken = null
+                    sessionStore.updateServerUrl(fallback, session.serverUrl)
+                }
+            }
+            return@coroutineScope fallback
+        }
+        null
     }
 
     /** Measures round-trip HTTP latency in milliseconds against /System/Info/Public. */

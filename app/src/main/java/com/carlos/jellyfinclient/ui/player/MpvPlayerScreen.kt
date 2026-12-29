@@ -200,6 +200,23 @@ fun MpvPlayerOverlay(
         }.getOrNull()
     }
 
+    DisposableEffect(context, mpv) {
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(ctx: android.content.Context?, intent: android.content.Intent?) {
+                if (intent?.action == android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                    runCatching { mpv?.setPropertyBoolean("pause", true) }
+                    isPaused = true
+                    showControls = true
+                }
+            }
+        }
+        val filter = android.content.IntentFilter(android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY)
+        runCatching { androidx.core.content.ContextCompat.registerReceiver(context, receiver, filter, androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED) }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+
     var surfaceAttached by remember { mutableStateOf(false) }
 
     fun refreshTracks() {
@@ -664,16 +681,10 @@ fun MpvPlayerOverlay(
         if (controlsLocked && !isInPipMode) {
             Box(
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(16.dp)
-                    .size(40.dp)
-                    .tvFocusable(shape = CircleShape, onClick = { controlsLocked = false })
-                    .clip(CircleShape)
-                    .background(JellyfinColors.Glass)
-                    .border(1.dp, JellyfinColors.BorderStrong, CircleShape),
-                contentAlignment = Alignment.Center,
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp),
             ) {
-                Icon(Icons.Rounded.Lock, contentDescription = "Desbloquear", tint = Color.White, modifier = Modifier.size(18.dp))
+                HoldToUnlockButton(onUnlock = { controlsLocked = false })
             }
         }
 

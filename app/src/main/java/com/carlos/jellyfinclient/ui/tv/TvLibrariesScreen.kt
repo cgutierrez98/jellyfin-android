@@ -265,6 +265,9 @@ fun TvLibraryItemsScreen(
     LaunchedEffect(libraryId, selectedSort, onlyUnplayed, onlyFavorites) { loadInitial() }
     LaunchedEffect(shouldLoadMore) { if (shouldLoadMore) loadMore() }
 
+    var focusedPreviewItem by remember { mutableStateOf<BaseItemDto?>(null) }
+
+    Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -341,7 +344,7 @@ fun TvLibraryItemsScreen(
             else -> LazyVerticalGrid(
                 state = gridState,
                 columns = GridCells.Fixed(5),
-                contentPadding = PaddingValues(top = 8.dp, bottom = 36.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 170.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
@@ -350,9 +353,15 @@ fun TvLibraryItemsScreen(
                         item = item,
                         serverUrl = serverUrl,
                         onClick = { onOpenDetail(item.id) },
+                        onFocusChanged = { focused ->
+                            if (focused) focusedPreviewItem = item
+                            else if (focusedPreviewItem?.id == item.id) focusedPreviewItem = null
+                        },
                     )
                 }
             }
         }
+    }
+    TvPosterPreviewOverlay(focusedItem = focusedPreviewItem, serverUrl = serverUrl)
     }
 }

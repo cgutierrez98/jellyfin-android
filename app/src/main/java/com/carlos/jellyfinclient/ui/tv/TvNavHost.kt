@@ -205,6 +205,7 @@ private fun TvAuthenticatedApp(
         AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->
             AppUpdateState.availableUpdate.value = found
         }
+        container.repository.selectFastestServer()
     }
 
     Row(

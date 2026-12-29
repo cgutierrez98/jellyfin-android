@@ -12,6 +12,7 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -34,11 +35,17 @@ fun Modifier.tvFocusable(
     borderColor: Color = Color.White,
     accentBorderColor: Color = JellyfinColors.Primary,
     onLongClick: (() -> Unit)? = null,
+    onFocusChanged: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
     val focused by interactionSource.collectIsFocusedAsState()
     val pressed by interactionSource.collectIsPressedAsState()
+    if (onFocusChanged != null) {
+        LaunchedEffect(focused) {
+            onFocusChanged(focused)
+        }
+    }
     val targetScale = when {
         pressed -> 0.955f
         focused -> 1.045f

@@ -113,12 +113,14 @@ fun TvHomeScreen(
 
     val currentFeed = feed ?: return
     val hero = currentFeed.resumeItems.firstOrNull() ?: currentFeed.latestItems.firstOrNull()
+    var focusedPreviewItem by remember { mutableStateOf<BaseItemDto?>(null) }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
             .background(JellyfinColors.Background),
-        contentPadding = PaddingValues(bottom = 48.dp),
+        contentPadding = PaddingValues(bottom = 170.dp),
         verticalArrangement = Arrangement.spacedBy(26.dp),
     ) {
         hero?.let { item ->
@@ -257,6 +259,10 @@ fun TvHomeScreen(
                                     item = item,
                                     serverUrl = serverUrl,
                                     onClick = { onOpenDetail(item.id) },
+                                    onFocusChanged = { focused ->
+                                        if (focused) focusedPreviewItem = item
+                                        else if (focusedPreviewItem?.id == item.id) focusedPreviewItem = null
+                                    },
                                     modifier = Modifier.width(146.dp),
                                 )
                             }
@@ -292,6 +298,10 @@ fun TvHomeScreen(
                                     item = item,
                                     serverUrl = serverUrl,
                                     onClick = { onOpenDetail(item.id) },
+                                    onFocusChanged = { focused ->
+                                        if (focused) focusedPreviewItem = item
+                                        else if (focusedPreviewItem?.id == item.id) focusedPreviewItem = null
+                                    },
                                     modifier = Modifier.width(146.dp),
                                 )
                             }
@@ -300,6 +310,8 @@ fun TvHomeScreen(
                 }
             }
         }
+    }
+    TvPosterPreviewOverlay(focusedItem = focusedPreviewItem, serverUrl = serverUrl)
     }
 }
 

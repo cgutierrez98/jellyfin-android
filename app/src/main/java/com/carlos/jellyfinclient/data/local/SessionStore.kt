@@ -80,6 +80,7 @@ data class JellyfinSession(
     val preferMpv: Boolean = false,
     val autoDeleteWatchedDownloads: Boolean = false,
     val smartDownloads: Boolean = false,
+    val newEpisodeAlerts: Boolean = false,
 )
 
 class SessionStore(private val context: Context) {
@@ -99,6 +100,7 @@ class SessionStore(private val context: Context) {
         val PREFER_MPV = booleanPreferencesKey("prefer_mpv")
         val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
         val SMART_DOWNLOADS = booleanPreferencesKey("smart_downloads")
+        val NEW_EPISODE_ALERTS = booleanPreferencesKey("new_episode_alerts")
         val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
         val APP_SKIN = stringPreferencesKey("app_skin")
     }
@@ -139,6 +141,7 @@ class SessionStore(private val context: Context) {
                 preferMpv = prefs[Keys.PREFER_MPV] ?: false,
                 autoDeleteWatchedDownloads = prefs[Keys.AUTO_DELETE_WATCHED_DOWNLOADS] ?: false,
                 smartDownloads = prefs[Keys.SMART_DOWNLOADS] ?: false,
+                newEpisodeAlerts = prefs[Keys.NEW_EPISODE_ALERTS] ?: false,
             )
         }
     }
@@ -236,6 +239,12 @@ class SessionStore(private val context: Context) {
     suspend fun saveSmartDownloads(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SMART_DOWNLOADS] = enabled
+        }
+    }
+
+    suspend fun saveNewEpisodeAlerts(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NEW_EPISODE_ALERTS] = enabled
         }
     }
 

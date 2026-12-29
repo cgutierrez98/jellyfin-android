@@ -1,5 +1,11 @@
 package com.carlos.jellyfinclient.ui.account
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -70,6 +76,7 @@ import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
+import com.carlos.jellyfinclient.notifications.NewEpisodeScheduler
 import com.carlos.jellyfinclient.ui.components.TvRemoteDialog
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.profiles.PinEntryDialog
@@ -721,6 +728,69 @@ fun AccountScreen(
                 onCheckedChange = { checked ->
                     scope.launch { repository.saveSmartDownloads(checked) }
                 },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
+        // New episode alerts toggle (WorkManager periodic check)
+        val notifPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission(),
+        ) { granted ->
+            if (granted) {
+                scope.launch {
+                    repository.saveNewEpisodeAlerts(true)
+                    NewEpisodeScheduler.schedule(context)
+                }
+            }
+        }
+        fun toggleEpisodeAlerts(enable: Boolean) {
+            if (enable) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    scope.launch {
+                        repository.saveNewEpisodeAlerts(true)
+                        NewEpisodeScheduler.schedule(context)
+                    }
+                }
+            } else {
+                scope.launch {
+                    repository.saveNewEpisodeAlerts(false)
+                    NewEpisodeScheduler.cancel(context)
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    toggleEpisodeAlerts(!session.newEpisodeAlerts)
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Avisos de nuevos capítulos", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Notificación en segundo plano cuando tu servidor añade episodios nuevos.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.newEpisodeAlerts,
+                onCheckedChange = { toggleEpisodeAlerts(it) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = JellyfinColors.Primary,

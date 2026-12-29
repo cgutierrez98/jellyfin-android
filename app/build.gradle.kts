@@ -23,8 +23,8 @@ android {
         applicationId = "com.carlos.jellyfinclient"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "1.5.0"
+        versionCode = 23
+        versionName = "1.5.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -109,6 +109,9 @@ dependencies {
 
     // Biometric authentication (fingerprint / face unlock for PIN-protected profiles)
     implementation("androidx.biometric:biometric:1.1.0")
+
+    // WorkManager (periodic background check for new episodes)
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
     // Networking & Serialization
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

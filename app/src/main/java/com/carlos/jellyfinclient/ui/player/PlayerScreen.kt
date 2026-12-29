@@ -38,6 +38,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -1089,10 +1090,8 @@ fun PlayerScreen(
                         .fillMaxSize()
                         .padding(24.dp),
                 ) {
-                    GlassPillButton(
-                        icon = Icons.Rounded.Lock,
-                        label = "Desbloquear",
-                        onClick = { controlsLocked = false },
+                    HoldToUnlockButton(
+                        onUnlock = { controlsLocked = false },
                         modifier = Modifier.align(Alignment.BottomCenter),
                     )
                 }
@@ -1878,6 +1877,81 @@ fun PlayerScreen(
                 showSubtitleDialog = false
             },
         )
+    }
+}
+
+@Composable
+internal fun HoldToUnlockButton(
+    onUnlock: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val progress = remember { androidx.compose.animation.core.Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    var holdJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Color.Black.copy(alpha = 0.65f))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        holdJob?.cancel()
+                        holdJob = scope.launch {
+                            progress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 1000,
+                                    easing = androidx.compose.animation.core.LinearEasing,
+                                ),
+                            )
+                            onUnlock()
+                        }
+                        tryAwaitRelease()
+                        holdJob?.cancel()
+                        if (progress.value < 0.99f) {
+                            scope.launch {
+                                progress.animateTo(0f, androidx.compose.animation.core.tween(180))
+                            }
+                        }
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // Fill progress bar behind text
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color.Transparent),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .fillMaxWidth(progress.value.coerceIn(0f, 1f))
+                    .background(JellyfinColors.Primary.copy(alpha = 0.65f)),
+            )
+        }
+        Row(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Lock,
+                contentDescription = "Desbloquear",
+                tint = Color.White,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = if (progress.value > 0.05f) "Mantén pulsado..." else "Mantén 1 s para desbloquear",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    color = Color.White,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
     }
 }
 
