@@ -121,6 +121,7 @@ fun MpvPlayerOverlay(
     startPositionMs: Long,
     subtitleScale: Float = 1.0f,
     subtitleBackground: Boolean = true,
+    normalizeAudio: Boolean = false,
     mediaSegments: List<MediaSegmentDto> = emptyList(),
     previousEpisode: BaseItemDto? = null,
     nextEpisode: BaseItemDto? = null,
@@ -188,6 +189,13 @@ fun MpvPlayerOverlay(
             instance.setOptionString("subs-with-matching-audio", "no")
             instance.setOptionString("sub-scale", subtitleScale.coerceIn(0.8f, 1.6f).toString())
             instance.setOptionString("sub-back-color", if (subtitleBackground) "#AF000000" else "#00000000")
+            val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+            val isMetered = cm?.isActiveNetworkMetered == true
+            instance.setOptionString("demuxer-max-bytes", if (isMetered) "16MiB" else "64MiB")
+            instance.setOptionString("demuxer-max-back-bytes", if (isMetered) "8MiB" else "32MiB")
+            if (normalizeAudio) {
+                instance.setOptionString("af", "lavfi=[dynaudnorm]")
+            }
             instance.setOptionString("ytdl", "no")
             // Never pass Authorization with commas: mpv splits http-header-fields on ','
             if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
@@ -1026,6 +1034,17 @@ fun MpvPlayerOverlay(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) { Text("Cancelar", color = Color.White, fontSize = 12.sp) }
                 }
+            }
+        }
+
+        var lastBackPressMs by remember { mutableLongStateOf(0L) }
+        androidx.activity.compose.BackHandler {
+            val now = System.currentTimeMillis()
+            if (now - lastBackPressMs < 2000L) {
+                onBack((positionSec * 1000).toLong())
+            } else {
+                lastBackPressMs = now
+                android.widget.Toast.makeText(context, "Pulsa atrás otra vez para salir", android.widget.Toast.LENGTH_SHORT).show()
             }
         }
 

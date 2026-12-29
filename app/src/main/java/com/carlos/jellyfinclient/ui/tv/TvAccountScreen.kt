@@ -307,11 +307,12 @@ fun TvAccountScreen(
                     )
                 }
 
+                var showLogoutConfirm by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
-                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onLogout)
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = { showLogoutConfirm = true })
                         .clip(RoundedCornerShape(10.dp))
                         .background(JellyfinColors.Error.copy(alpha = 0.16f)),
                     verticalAlignment = Alignment.CenterVertically,
@@ -320,6 +321,32 @@ fun TvAccountScreen(
                     Icon(Icons.AutoMirrored.Rounded.Logout, contentDescription = null, tint = JellyfinColors.Error, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("Cerrar sesión", color = JellyfinColors.Error, fontWeight = FontWeight.SemiBold)
+                }
+                if (showLogoutConfirm) {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showLogoutConfirm = false },
+                        containerColor = JellyfinColors.Surface,
+                        title = { Text("Cerrar sesión", color = JellyfinColors.OnBackground) },
+                        text = {
+                            Text(
+                                "¿Seguro que quieres cerrar la sesión de ${session.userName}?",
+                                color = JellyfinColors.OnSurfaceSecondary,
+                            )
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                showLogoutConfirm = false
+                                onLogout()
+                            }) {
+                                Text("Cerrar sesión", color = JellyfinColors.Error, fontWeight = FontWeight.Bold)
+                            }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { showLogoutConfirm = false }) {
+                                Text("Cancelar", color = JellyfinColors.Muted)
+                            }
+                        },
+                    )
                 }
             }
 

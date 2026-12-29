@@ -278,6 +278,10 @@ class JellyfinRepository(
         sessionStore.saveNewEpisodeAlerts(enabled)
     }
 
+    suspend fun saveNormalizeAudio(enabled: Boolean) {
+        sessionStore.saveNormalizeAudio(enabled)
+    }
+
     suspend fun search(
         query: String,
         includeItemTypes: String = "Movie,Series,Episode",
@@ -425,6 +429,21 @@ class JellyfinRepository(
     suspend fun reportCapabilities(): Result<Unit> = runCatching {
         val (_, api) = requireSessionAndApi()
         api.postCapabilities(com.carlos.jellyfinclient.data.api.ClientCapabilitiesRequest())
+    }
+
+    suspend fun searchRemoteSubtitles(
+        itemId: String,
+        language: String,
+    ): Result<List<com.carlos.jellyfinclient.data.api.RemoteSubtitleInfoDto>> = withFallback { _, api ->
+        api.searchRemoteSubtitles(itemId = itemId, language = language)
+    }
+
+    suspend fun downloadRemoteSubtitle(
+        itemId: String,
+        subtitleId: String,
+    ): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.downloadRemoteSubtitle(itemId = itemId, subtitleId = subtitleId)
     }
 
     suspend fun getUserStats(): Result<UserStats> = withFallback { session, api ->

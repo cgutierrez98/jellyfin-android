@@ -19,6 +19,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -61,6 +62,7 @@ fun ItemQuickActionsDialog(
     var feedback by remember { mutableStateOf<String?>(null) }
     var isPlayed by remember(item.id) { mutableStateOf(item.userData?.played == true) }
     var isFavorite by remember(item.id) { mutableStateOf(item.userData?.isFavorite == true) }
+    var showSubtitleSearch by remember { mutableStateOf(false) }
     val canDownload = !item.type.equals("Series", ignoreCase = true)
 
     Dialog(onDismissRequest = onDismiss) {
@@ -164,6 +166,12 @@ fun ItemQuickActionsDialog(
                         }
                     },
                 )
+                QuickActionRow(
+                    icon = Icons.Rounded.Subtitles,
+                    label = "Buscar subtítulos online",
+                    tint = Color.White,
+                    onClick = { showSubtitleSearch = true },
+                )
             }
 
             QuickActionRow(
@@ -204,6 +212,14 @@ fun ItemQuickActionsDialog(
                 Text("Cerrar", color = JellyfinColors.Muted)
             }
         }
+    }
+
+    if (showSubtitleSearch) {
+        RemoteSubtitleSearchDialog(
+            itemId = item.id,
+            repository = repository,
+            onDismiss = { showSubtitleSearch = false },
+        )
     }
 }
 

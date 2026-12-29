@@ -152,6 +152,17 @@ data class ClientCapabilitiesRequest(
 )
 
 @Serializable
+data class RemoteSubtitleInfoDto(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("ProviderName") val providerName: String = "",
+    @SerialName("Format") val format: String = "",
+    @SerialName("ThreeLetterISOLanguageName") val language: String = "",
+    @SerialName("DownloadCount") val downloadCount: Int? = null,
+    @SerialName("IsHashMatch") val isHashMatch: Boolean = false,
+)
+
+@Serializable
 data class SessionInfoDto(
     @SerialName("Id") val id: String = "",
     @SerialName("DeviceName") val deviceName: String = "",

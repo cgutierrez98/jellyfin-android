@@ -65,6 +65,7 @@ fun DownloadsScreen(
     val downloads by offlineManager.downloadsFlow.collectAsState()
     var statuses by remember { mutableStateOf<Map<String, OfflineDownloadStatus>>(emptyMap()) }
     var showClearDialog by remember { mutableStateOf(false) }
+    var deleteTarget by remember { mutableStateOf<com.carlos.jellyfinclient.data.local.OfflineDownload?>(null) }
 
     LaunchedEffect(downloads) {
         while (true) {
@@ -83,6 +84,12 @@ fun DownloadsScreen(
 
     val totalBytes = remember(downloads, statuses) {
         downloads.sumOf { File(it.filePath).let { f -> if (f.exists()) f.length() else 0L } }
+    }
+    val (freeBytes, deviceTotalBytes) = remember(downloads, totalBytes) {
+        runCatching {
+            val stat = android.os.StatFs(context.filesDir.path)
+            stat.availableBytes to stat.totalBytes
+        }.getOrDefault(0L to 0L)
     }
 
     Column(
@@ -125,7 +132,45 @@ fun DownloadsScreen(
                 }
             }
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(12.dp))
+
+        if (deviceTotalBytes > 0L) {
+            val usedFraction = ((deviceTotalBytes - freeBytes).toFloat() / deviceTotalBytes.toFloat()).coerceIn(0f, 1f)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(JellyfinColors.Surface)
+                    .border(1.dp, JellyfinColors.Border, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "CStream: ${offlineManager.formatSizeBytes(totalBytes)}",
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            color = JellyfinColors.OnBackground,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    Text(
+                        text = "${offlineManager.formatSizeBytes(freeBytes)} libres",
+                        style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Muted),
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { usedFraction },
+                    color = JellyfinColors.Primary,
+                    trackColor = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(50)),
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+        }
 
         if (downloads.isEmpty()) {
             Column(
@@ -284,7 +329,8 @@ fun DownloadsScreen(
                                 modifier = Modifier
                                     .size(36.dp)
                                     .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
-                                        offlineManager.deleteDownload(entry.itemId)
+                                        if (active) offlineManager.deleteDownload(entry.itemId)
+                                        else deleteTarget = entry
                                     })
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(JellyfinColors.Error.copy(alpha = 0.16f)),
@@ -310,6 +356,33 @@ fun DownloadsScreen(
                 }
             }
         }
+    }
+
+    deleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteTarget = null },
+            containerColor = JellyfinColors.Surface,
+            title = { Text("Eliminar descarga", color = JellyfinColors.OnBackground) },
+            text = {
+                Text(
+                    "¿Seguro que quieres borrar \"${target.title}\" del dispositivo?",
+                    color = JellyfinColors.OnSurfaceSecondary,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    offlineManager.deleteDownload(target.itemId)
+                    deleteTarget = null
+                }) {
+                    Text("Eliminar", color = JellyfinColors.Error, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text("Cancelar", color = JellyfinColors.Muted)
+                }
+            },
+        )
     }
 
     if (showClearDialog) {

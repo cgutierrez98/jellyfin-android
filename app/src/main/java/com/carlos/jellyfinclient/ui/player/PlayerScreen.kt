@@ -200,6 +200,9 @@ fun PlayerScreen(
     var previousEpisode by remember { mutableStateOf<BaseItemDto?>(null) }
     var nextEpisode by remember { mutableStateOf<BaseItemDto?>(null) }
     var seasonEpisodesList by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var activeSeriesId by remember { mutableStateOf<String?>(null) }
+    var seasonsList by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
+    var selectedSeasonId by remember { mutableStateOf<String?>(null) }
     var showEpisodesDialog by remember { mutableStateOf(false) }
     var showNextOverlay by remember { mutableStateOf(false) }
     var nextCountdown by remember { mutableIntStateOf(5) }
@@ -283,8 +286,19 @@ fun PlayerScreen(
                     }
                 }
             }
+        val cm = context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+        val isMetered = cm?.isActiveNetworkMetered == true
+        val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(
+                if (isMetered) 10_000 else 15_000,
+                if (isMetered) 20_000 else 60_000,
+                2_500,
+                5_000,
+            )
+            .build()
         ExoPlayer.Builder(context, renderersFactory)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus= */ true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -579,6 +593,10 @@ fun PlayerScreen(
 
             val seriesId = detail.seriesId
             if (detail.type.equals("Episode", ignoreCase = true) && !seriesId.isNullOrBlank()) {
+                activeSeriesId = seriesId
+                selectedSeasonId = detail.seasonId
+                val seasons = repository.getSeasons(seriesId).getOrDefault(emptyList())
+                seasonsList = seasons
                 val seasonEpisodes = repository.getEpisodes(seriesId, detail.seasonId).getOrDefault(emptyList())
                 seasonEpisodesList = seasonEpisodes
                 val currentIdx = seasonEpisodes.indexOfFirst { it.id == detail.id }
@@ -590,7 +608,6 @@ fun PlayerScreen(
                 if (sameSeasonNext != null) {
                     nextEpisode = sameSeasonNext
                 } else {
-                    val seasons = repository.getSeasons(seriesId).getOrDefault(emptyList())
                     val seasonIdx = seasons.indexOfFirst { it.id == detail.seasonId }
                     if (seasonIdx >= 0 && seasonIdx + 1 < seasons.size) {
                         val nextSeasonEps = repository.getEpisodes(seriesId, seasons[seasonIdx + 1].id).getOrDefault(emptyList())
@@ -820,6 +837,7 @@ fun PlayerScreen(
             startPositionMs = positionMs.coerceAtLeast(activeStartMs),
             subtitleScale = session.subtitleScale,
             subtitleBackground = session.subtitleBackground,
+            normalizeAudio = session.normalizeAudio,
             mediaSegments = mediaSegments,
             previousEpisode = previousEpisode,
             nextEpisode = nextEpisode,
@@ -1756,38 +1774,71 @@ fun PlayerScreen(
                 )
             },
             text = {
-                LazyColumn(
-                    modifier = Modifier.height(280.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    items(seasonEpisodesList, key = { it.id }) { ep ->
-                        val isCurrent = ep.id == activeItemId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
-                                    if (!isCurrent) switchToEpisode(ep) else showEpisodesDialog = false
-                                })
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isCurrent) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${ep.indexNumber?.let { "$it. " }.orEmpty()}${ep.name}",
-                                color = if (isCurrent) JellyfinColors.PrimaryLight else JellyfinColors.OnBackground,
-                                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (isCurrent) {
-                                Icon(
-                                    imageVector = Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
-                                    tint = JellyfinColors.PrimaryLight,
-                                    modifier = Modifier.size(18.dp),
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (seasonsList.size > 1 && !activeSeriesId.isNullOrBlank()) {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(seasonsList, key = { it.id }) { s ->
+                                val isSelected = s.id == selectedSeasonId
+                                Box(
+                                    modifier = Modifier
+                                        .tvFocusable(shape = RoundedCornerShape(50), onClick = {
+                                            selectedSeasonId = s.id
+                                            val sid = activeSeriesId ?: return@tvFocusable
+                                            scope.launch {
+                                                seasonEpisodesList = repository.getEpisodes(sid, s.id).getOrDefault(emptyList())
+                                            }
+                                        })
+                                        .clip(RoundedCornerShape(50))
+                                        .background(if (isSelected) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) JellyfinColors.PrimaryLight else JellyfinColors.Border,
+                                            RoundedCornerShape(50),
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = s.indexNumber?.let { "T$it" } ?: s.name.take(10),
+                                        color = if (isSelected) JellyfinColors.PrimaryLight else Color.White,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.height(260.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        items(seasonEpisodesList, key = { it.id }) { ep ->
+                            val isCurrent = ep.id == activeItemId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                        if (!isCurrent) switchToEpisode(ep) else showEpisodesDialog = false
+                                    })
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isCurrent) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${ep.indexNumber?.let { "$it. " }.orEmpty()}${ep.name}",
+                                    color = if (isCurrent) JellyfinColors.PrimaryLight else JellyfinColors.OnBackground,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f),
                                 )
+                                if (isCurrent) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = JellyfinColors.PrimaryLight,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -1799,6 +1850,17 @@ fun PlayerScreen(
                 }
             },
         )
+    }
+
+    var lastBackPressMs by remember { mutableLongStateOf(0L) }
+    androidx.activity.compose.BackHandler {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressMs < 2000L) {
+            onBack()
+        } else {
+            lastBackPressMs = now
+            android.widget.Toast.makeText(context, "Pulsa atrás otra vez para salir", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     LaunchedEffect(sleepRemainingSec) {

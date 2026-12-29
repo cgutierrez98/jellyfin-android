@@ -700,6 +700,41 @@ fun AccountScreen(
             TvRemoteDialog(repository = repository, onDismiss = { showRemoteDialog = false })
         }
 
+        // Audio normalization toggle (libmpv dynaudnorm)
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.saveNormalizeAudio(!session.normalizeAudio) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Normalizador de audio", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Equilibra diálogos bajos y explosiones en libmpv (dynaudnorm).",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.normalizeAudio,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.saveNormalizeAudio(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
         // Smart Downloads toggle
         Row(
             modifier = Modifier
@@ -1166,12 +1201,13 @@ fun AccountScreen(
             }
         }
 
-        // Logout row
+        // Logout row (with confirmation dialog)
+        var showLogoutConfirm by remember { mutableStateOf(false) }
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .tvFocusable(shape = RoundedCornerShape(14.dp), onClick = onLogout)
+                .tvFocusable(shape = RoundedCornerShape(14.dp), onClick = { showLogoutConfirm = true })
                 .clip(RoundedCornerShape(14.dp))
                 .background(JellyfinColors.Error.copy(alpha = 0.14f))
                 .border(1.dp, JellyfinColors.Error.copy(alpha = 0.35f), RoundedCornerShape(14.dp)),
@@ -1191,6 +1227,32 @@ fun AccountScreen(
                     color = JellyfinColors.Error,
                     fontWeight = FontWeight.SemiBold,
                 ),
+            )
+        }
+        if (showLogoutConfirm) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showLogoutConfirm = false },
+                containerColor = JellyfinColors.Surface,
+                title = { Text("Cerrar sesión", color = JellyfinColors.OnBackground) },
+                text = {
+                    Text(
+                        "¿Seguro que quieres cerrar la sesión de ${session.userName}?",
+                        color = JellyfinColors.OnSurfaceSecondary,
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        showLogoutConfirm = false
+                        onLogout()
+                    }) {
+                        Text("Cerrar sesión", color = JellyfinColors.Error, fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { showLogoutConfirm = false }) {
+                        Text("Cancelar", color = JellyfinColors.Muted)
+                    }
+                },
             )
         }
         Spacer(modifier = Modifier.height(72.dp))

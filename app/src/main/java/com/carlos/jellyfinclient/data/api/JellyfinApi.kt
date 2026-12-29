@@ -157,6 +157,18 @@ interface JellyfinApi {
         @Body capabilities: ClientCapabilitiesRequest,
     )
 
+    @GET("Items/{itemId}/RemoteSearch/Subtitles/{language}")
+    suspend fun searchRemoteSubtitles(
+        @Path("itemId") itemId: String,
+        @Path("language") language: String,
+    ): List<RemoteSubtitleInfoDto>
+
+    @POST("Items/{itemId}/RemoteSearch/Subtitles/{subtitleId}")
+    suspend fun downloadRemoteSubtitle(
+        @Path("itemId") itemId: String,
+        @Path("subtitleId") subtitleId: String,
+    )
+
     companion object {
         const val DEFAULT_FIELDS = "PrimaryImageAspectRatio,Overview,Genres,DateCreated,MediaSources,UserData"
         const val DETAIL_FIELDS = "Overview,Genres,DateCreated,MediaSources,UserData,ChildCount,People"

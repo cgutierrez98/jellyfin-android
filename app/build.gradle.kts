@@ -23,8 +23,8 @@ android {
         applicationId = "com.carlos.jellyfinclient"
         minSdk = 26
         targetSdk = 36
-        versionCode = 27
-        versionName = "1.5.5"
+        versionCode = 29
+        versionName = "2.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

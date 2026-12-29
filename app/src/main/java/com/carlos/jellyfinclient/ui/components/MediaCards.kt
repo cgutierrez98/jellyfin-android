@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Star
@@ -35,7 +36,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -173,6 +176,14 @@ fun PosterCard(
         itemId = item.id,
         tag = item.imageTags["Primary"],
     )
+    val context = LocalContext.current
+    val offlineManager = remember(context) {
+        (context.applicationContext as? com.carlos.jellyfinclient.JellyfinApp)?.container?.offlineDownloads
+    }
+    val offlineDownloads = offlineManager?.downloadsFlow?.collectAsState()?.value.orEmpty()
+    val isOfflineAvailable = remember(offlineDownloads, item.id) {
+        offlineDownloads.any { it.itemId == item.id }
+    }
     Column(
         modifier = modifier.tvFocusable(
             shape = RoundedCornerShape(10.dp),
@@ -202,6 +213,24 @@ fun PosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+            if (isOfflineAvailable) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .size(20.dp)
+                        .clip(CircleShape)
+                        .background(JellyfinColors.Success.copy(alpha = 0.92f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.DownloadDone,
+                        contentDescription = "Descargado",
+                        tint = Color(0xFF042F2E),
+                        modifier = Modifier.size(13.dp),
+                    )
+                }
+            }
             if (item.userData?.played == true) {
                 Box(
                     modifier = Modifier

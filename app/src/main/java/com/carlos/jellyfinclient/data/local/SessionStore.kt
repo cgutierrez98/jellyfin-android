@@ -81,6 +81,7 @@ data class JellyfinSession(
     val autoDeleteWatchedDownloads: Boolean = false,
     val smartDownloads: Boolean = false,
     val newEpisodeAlerts: Boolean = false,
+    val normalizeAudio: Boolean = false,
 )
 
 class SessionStore(private val context: Context) {
@@ -101,6 +102,7 @@ class SessionStore(private val context: Context) {
         val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
         val SMART_DOWNLOADS = booleanPreferencesKey("smart_downloads")
         val NEW_EPISODE_ALERTS = booleanPreferencesKey("new_episode_alerts")
+        val NORMALIZE_AUDIO = booleanPreferencesKey("normalize_audio")
         val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
         val APP_SKIN = stringPreferencesKey("app_skin")
     }
@@ -142,6 +144,7 @@ class SessionStore(private val context: Context) {
                 autoDeleteWatchedDownloads = prefs[Keys.AUTO_DELETE_WATCHED_DOWNLOADS] ?: false,
                 smartDownloads = prefs[Keys.SMART_DOWNLOADS] ?: false,
                 newEpisodeAlerts = prefs[Keys.NEW_EPISODE_ALERTS] ?: false,
+                normalizeAudio = prefs[Keys.NORMALIZE_AUDIO] ?: false,
             )
         }
     }
@@ -245,6 +248,12 @@ class SessionStore(private val context: Context) {
     suspend fun saveNewEpisodeAlerts(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NEW_EPISODE_ALERTS] = enabled
+        }
+    }
+
+    suspend fun saveNormalizeAudio(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.NORMALIZE_AUDIO] = enabled
         }
     }
 
