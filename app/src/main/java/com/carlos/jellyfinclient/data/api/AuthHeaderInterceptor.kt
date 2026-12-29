@@ -6,7 +6,7 @@ import okhttp3.Response
 fun buildMediaBrowserAuthHeader(
     deviceId: String,
     token: String? = null,
-    clientName: String = "JellyfinAndroidClient",
+    clientName: String = "CStream",
     deviceName: String = "Android",
     version: String = "1.0.0",
 ): String {

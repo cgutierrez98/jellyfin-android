@@ -52,7 +52,7 @@ class UrlAndAuthTest {
     @Test
     fun authHeader_includesTokenOnlyWhenProvided() {
         val withoutToken = buildMediaBrowserAuthHeader(deviceId = "dev-1", token = null)
-        assertTrue(withoutToken.startsWith("MediaBrowser Client=\"JellyfinAndroidClient\""))
+        assertTrue(withoutToken.startsWith("MediaBrowser Client=\"CStream\""))
         assertTrue(withoutToken.contains("DeviceId=\"dev-1\""))
         assertTrue(!withoutToken.contains("Token="))
 

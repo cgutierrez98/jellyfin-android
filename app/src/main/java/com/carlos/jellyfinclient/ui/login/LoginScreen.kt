@@ -133,7 +133,7 @@ fun LoginScreen(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = "J",
+                    text = "C",
                     color = Color.White,
                     fontSize = 38.sp,
                     fontWeight = FontWeight.Black,

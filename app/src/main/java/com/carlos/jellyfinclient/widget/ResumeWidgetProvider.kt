@@ -39,7 +39,7 @@ object ResumeWidgetStore {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return Quadruple(
             itemId = prefs.getString(KEY_ITEM_ID, "").orEmpty(),
-            title = prefs.getString(KEY_TITLE, "Abrir Jellyfin").orEmpty().ifBlank { "Abrir Jellyfin" },
+            title = prefs.getString(KEY_TITLE, "Abrir CStream").orEmpty().ifBlank { "Abrir CStream" },
             subtitle = prefs.getString(KEY_SUBTITLE, "Toca para reanudar").orEmpty().ifBlank { "Toca para reanudar" },
             positionMs = prefs.getLong(KEY_POS_MS, 0L),
         )

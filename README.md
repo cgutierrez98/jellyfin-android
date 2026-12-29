@@ -1,6 +1,6 @@
-# Jellyfin Android Client
+# CStream
 
-Cliente nativo personal de **Jellyfin** para **Android** y **Fire TV Stick / Android TV**, construido en **Kotlin + Jetpack Compose + Material 3** con interfaz oscura estilo Netflix, doble motor de reproducción (**Media3/ExoPlayer** y **libmpv**), descargas offline con sincronización y actualizaciones automáticas vía GitHub Releases.
+Cliente nativo de **Jellyfin** para **Android** y **Fire TV Stick / Android TV**, construido en **Kotlin + Jetpack Compose + Material 3** con interfaz oscura estilo Netflix, doble motor de reproducción (**Media3/ExoPlayer** y **libmpv**), descargas offline con sincronización y actualizaciones automáticas vía GitHub Releases.
 
 ---
 

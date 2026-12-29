@@ -171,7 +171,7 @@ private fun StartupSplash(onFinished: () -> Unit) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "J",
+            text = "C",
             color = JellyfinColors.Primary,
             fontSize = 84.sp,
             fontWeight = FontWeight.Black,

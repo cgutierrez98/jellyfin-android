@@ -145,7 +145,7 @@ private fun TvAuthenticatedApp(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Text(
-                    text = "J",
+                    text = "C",
                     color = JellyfinColors.Primary,
                     fontSize = 36.sp,
                     fontWeight = FontWeight.Black,

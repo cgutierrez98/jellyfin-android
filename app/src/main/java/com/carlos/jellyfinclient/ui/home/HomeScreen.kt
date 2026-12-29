@@ -248,7 +248,7 @@ fun HomeScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "J",
+                            text = "C",
                             color = JellyfinColors.Primary,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Black,
