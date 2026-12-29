@@ -265,6 +265,14 @@ class JellyfinRepository(
         sessionStore.setAccountPin(userId = userId, serverUrl = serverUrl, pin = pin)
     }
 
+    suspend fun setAccountAvatarColor(userId: String, serverUrl: String, colorIndex: Int) {
+        sessionStore.setAccountAvatarColor(userId = userId, serverUrl = serverUrl, colorIndex = colorIndex)
+    }
+
+    suspend fun saveSmartDownloads(enabled: Boolean) {
+        sessionStore.saveSmartDownloads(enabled)
+    }
+
     suspend fun search(
         query: String,
         includeItemTypes: String = "Movie,Series,Episode",
@@ -386,6 +394,27 @@ class JellyfinRepository(
             itemIds = itemId,
             startPositionTicks = if (startPositionMs > 0L) UrlUtils.msToTicks(startPositionMs) else null,
         )
+    }
+
+    suspend fun sendRemotePlaystateCommand(
+        sessionId: String,
+        command: String,
+        seekPositionMs: Long? = null,
+    ): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.sendPlaystateCommand(
+            sessionId = sessionId,
+            command = command,
+            seekPositionTicks = seekPositionMs?.let { UrlUtils.msToTicks(it) },
+        )
+    }
+
+    suspend fun sendRemoteGeneralCommand(
+        sessionId: String,
+        command: String,
+    ): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.sendGeneralCommand(sessionId = sessionId, command = command)
     }
 
     suspend fun getUserStats(): Result<UserStats> = withFallback { session, api ->

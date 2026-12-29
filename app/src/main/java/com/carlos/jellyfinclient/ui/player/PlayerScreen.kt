@@ -57,6 +57,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -201,6 +202,10 @@ fun PlayerScreen(
     var showEpisodesDialog by remember { mutableStateOf(false) }
     var showNextOverlay by remember { mutableStateOf(false) }
     var nextCountdown by remember { mutableIntStateOf(5) }
+    var sleepRemainingSec by remember { mutableLongStateOf(0L) }
+    var sleepStopAtEnd by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
+    var sleepTriggeredHint by remember { mutableStateOf<String?>(null) }
 
     var title by remember { mutableStateOf("Cargando...") }
     var subtitle by remember { mutableStateOf("") }
@@ -408,7 +413,17 @@ fun PlayerScreen(
                     if (isPlayingOffline && session.autoDeleteWatchedDownloads) {
                         offlineDownloads.deleteDownload(activeItemId)
                     }
-                    if (nextEpisode != null) {
+                    if (session.smartDownloads && nextEpisode != null) {
+                        val candidateNext = nextEpisode!!
+                        scope.launch {
+                            val detail = repository.getItemDetail(candidateNext.id).getOrDefault(candidateNext)
+                            offlineDownloads.enqueueDownload(session, detail)
+                        }
+                    }
+                    if (sleepStopAtEnd) {
+                        sleepStopAtEnd = false
+                        sleepTriggeredHint = "Temporizador finalizado al terminar el episodio"
+                    } else if (nextEpisode != null) {
                         nextCountdown = 5
                         showNextOverlay = true
                         showControls = false
@@ -835,6 +850,13 @@ fun PlayerScreen(
                 if (isLocal && session.autoDeleteWatchedDownloads) {
                     offlineDownloads.deleteDownload(activeItemId)
                 }
+                if (session.smartDownloads && nextEpisode != null) {
+                    val candidateNext = nextEpisode!!
+                    scope.launch {
+                        val detail = repository.getItemDetail(candidateNext.id).getOrDefault(candidateNext)
+                        offlineDownloads.enqueueDownload(session, detail)
+                    }
+                }
                 if (!isLocal) {
                     scope.launch { repository.setPlayed(activeItemId, true) }
                 }
@@ -1223,6 +1245,12 @@ fun PlayerScreen(
                                         }
                                     }
                                 },
+                            )
+                            GlassPillButton(
+                                icon = Icons.Rounded.Bedtime,
+                                label = formatSleepBadge(sleepRemainingSec, sleepStopAtEnd),
+                                accent = sleepRemainingSec > 0L || sleepStopAtEnd,
+                                onClick = { showSleepDialog = true },
                             )
                             GlassPillButton(
                                 icon = Icons.Rounded.LockOpen,
@@ -1774,6 +1802,37 @@ fun PlayerScreen(
         )
     }
 
+    LaunchedEffect(sleepRemainingSec) {
+        if (sleepRemainingSec <= 0L) return@LaunchedEffect
+        delay(1000)
+        val next = sleepRemainingSec - 1L
+        sleepRemainingSec = next
+        if (next == 0L) {
+            exoPlayer.pause()
+            showControls = true
+            sleepTriggeredHint = "Temporizador finalizado — reproducción pausada"
+        }
+    }
+
+    LaunchedEffect(sleepTriggeredHint) {
+        if (sleepTriggeredHint != null) {
+            delay(4000)
+            sleepTriggeredHint = null
+        }
+    }
+
+    if (showSleepDialog) {
+        SleepTimerDialog(
+            remainingSeconds = sleepRemainingSec,
+            stopAtEndOfItem = sleepStopAtEnd,
+            onSelect = { opt ->
+                sleepRemainingSec = (opt.minutes ?: 0) * 60L
+                sleepStopAtEnd = opt.stopAtEndOfItem
+            },
+            onDismiss = { showSleepDialog = false },
+        )
+    }
+
     if (showAudioDialog) {
         TrackSelectorDialog(
             title = "Pista de audio",
@@ -1828,14 +1887,19 @@ internal fun GlassPillButton(
     label: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    accent: Boolean = false,
 ) {
     Row(
         modifier = modifier
             .height(34.dp)
             .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick)
             .clip(RoundedCornerShape(10.dp))
-            .background(Color.White.copy(alpha = 0.12f))
-            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+            .background(if (accent) JellyfinColors.PrimarySoft else Color.White.copy(alpha = 0.12f))
+            .border(
+                1.dp,
+                if (accent) JellyfinColors.PrimaryLight else Color.White.copy(alpha = 0.16f),
+                RoundedCornerShape(10.dp),
+            )
             .padding(horizontal = if (label != null) 11.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -1844,7 +1908,7 @@ internal fun GlassPillButton(
             Icon(
                 imageVector = icon,
                 contentDescription = label,
-                tint = Color.White,
+                tint = if (accent) JellyfinColors.PrimaryLight else Color.White,
                 modifier = Modifier.size(16.dp),
             )
         }
@@ -1852,7 +1916,7 @@ internal fun GlassPillButton(
             Text(
                 text = label,
                 style = MaterialTheme.typography.bodySmall.copy(
-                    color = Color.White,
+                    color = if (accent) JellyfinColors.PrimaryLight else Color.White,
                     fontWeight = FontWeight.Medium,
                 ),
             )

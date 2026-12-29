@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -68,10 +69,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.material.icons.rounded.DownloadDone
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.ui.components.ErrorState
+import com.carlos.jellyfinclient.ui.components.ItemQuickActionsDialog
 import com.carlos.jellyfinclient.ui.components.PosterCard
 import com.carlos.jellyfinclient.ui.components.RatingBadge
 import com.carlos.jellyfinclient.ui.components.ResumeCard
 import com.carlos.jellyfinclient.ui.components.ShimmerBox
+import com.carlos.jellyfinclient.ui.components.TvRemoteDialog
 import com.carlos.jellyfinclient.ui.components.rememberCrossfadeRequest
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.theme.AppSkin
@@ -236,6 +239,8 @@ fun HomeScreen(
         (currentFeed.resumeItems.take(2) + currentFeed.latestItems).distinctBy { it.id }.take(5)
     }
     val topTen = currentFeed.latestItems.take(10)
+    var showRemoteDialog by remember { mutableStateOf(false) }
+    var quickActionItem by remember { mutableStateOf<BaseItemDto?>(null) }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -279,6 +284,22 @@ fun HomeScreen(
                         ),
                         modifier = Modifier.weight(1f),
                     )
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = { showRemoteDialog = true })
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .border(1.dp, JellyfinColors.Border, RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SettingsRemote,
+                            contentDescription = "Mando TV",
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                     if (activeSkin == AppSkin.NETFLIX) {
                         Box(
                             modifier = Modifier
@@ -526,6 +547,7 @@ fun HomeScreen(
                                         item = item,
                                         serverUrl = serverUrl,
                                         onClick = { onOpenDetail(item.id) },
+                                        onLongClick = { quickActionItem = item },
                                         modifier = Modifier.width(114.dp),
                                     )
                                 }
@@ -557,6 +579,7 @@ fun HomeScreen(
                                         item = item,
                                         serverUrl = serverUrl,
                                         onClick = { onOpenDetail(item.id) },
+                                        onLongClick = { quickActionItem = item },
                                         modifier = Modifier.width(114.dp),
                                     )
                                 }
@@ -566,6 +589,20 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (showRemoteDialog) {
+        TvRemoteDialog(repository = repository, onDismiss = { showRemoteDialog = false })
+    }
+
+    quickActionItem?.let { target ->
+        ItemQuickActionsDialog(
+            item = target,
+            repository = repository,
+            serverUrl = serverUrl,
+            onOpenDetail = { onOpenDetail(target.id) },
+            onDismiss = { quickActionItem = null },
+        )
     }
 }
 

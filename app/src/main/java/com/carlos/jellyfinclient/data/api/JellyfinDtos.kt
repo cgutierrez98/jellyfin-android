@@ -133,6 +133,13 @@ data class MediaSegmentDto(
 )
 
 @Serializable
+data class NowPlayingItemDto(
+    @SerialName("Id") val id: String = "",
+    @SerialName("Name") val name: String = "",
+    @SerialName("Type") val type: String = "",
+)
+
+@Serializable
 data class SessionInfoDto(
     @SerialName("Id") val id: String = "",
     @SerialName("DeviceName") val deviceName: String = "",
@@ -140,4 +147,5 @@ data class SessionInfoDto(
     @SerialName("Client") val client: String = "",
     @SerialName("UserName") val userName: String = "",
     @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = false,
+    @SerialName("NowPlayingItem") val nowPlayingItem: NowPlayingItemDto? = null,
 )

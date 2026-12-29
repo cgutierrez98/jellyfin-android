@@ -79,6 +79,7 @@ data class JellyfinSession(
     val allowMeteredDownloads: Boolean = false,
     val preferMpv: Boolean = false,
     val autoDeleteWatchedDownloads: Boolean = false,
+    val smartDownloads: Boolean = false,
 )
 
 class SessionStore(private val context: Context) {
@@ -97,6 +98,7 @@ class SessionStore(private val context: Context) {
         val ALLOW_METERED_DOWNLOADS = booleanPreferencesKey("allow_metered_downloads")
         val PREFER_MPV = booleanPreferencesKey("prefer_mpv")
         val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
+        val SMART_DOWNLOADS = booleanPreferencesKey("smart_downloads")
         val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
         val APP_SKIN = stringPreferencesKey("app_skin")
     }
@@ -136,6 +138,7 @@ class SessionStore(private val context: Context) {
                 allowMeteredDownloads = prefs[Keys.ALLOW_METERED_DOWNLOADS] ?: false,
                 preferMpv = prefs[Keys.PREFER_MPV] ?: false,
                 autoDeleteWatchedDownloads = prefs[Keys.AUTO_DELETE_WATCHED_DOWNLOADS] ?: false,
+                smartDownloads = prefs[Keys.SMART_DOWNLOADS] ?: false,
             )
         }
     }
@@ -211,6 +214,28 @@ class SessionStore(private val context: Context) {
                 )
                 prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
             }
+        }
+    }
+
+    suspend fun setAccountAvatarColor(userId: String, serverUrl: String, colorIndex: Int) {
+        context.dataStore.edit { prefs ->
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val updated = currentList.map { acc ->
+                if (acc.userId == userId && acc.serverUrl.equals(serverUrl, ignoreCase = true)) {
+                    acc.copy(avatarColorIndex = colorIndex)
+                } else {
+                    acc
+                }
+            }
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
+        }
+    }
+
+    suspend fun saveSmartDownloads(enabled: Boolean) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.SMART_DOWNLOADS] = enabled
         }
     }
 

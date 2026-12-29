@@ -3,8 +3,10 @@ package com.carlos.jellyfinclient.ui.components
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -25,11 +27,13 @@ import com.carlos.jellyfinclient.ui.theme.JellyfinColors
  *
  * Uses a single focusable node (clickable itself) so DPAD_CENTER / ENTER always triggers onClick.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.tvFocusable(
     shape: Shape = RoundedCornerShape(8.dp),
     borderColor: Color = Color.White,
     accentBorderColor: Color = JellyfinColors.Primary,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ): Modifier {
     val interactionSource = remember { MutableInteractionSource() }
@@ -62,9 +66,20 @@ fun Modifier.tvFocusable(
                 Modifier
             }
         )
-        .clickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = onClick,
+        .then(
+            if (onLongClick != null) {
+                Modifier.combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
+            } else {
+                Modifier.clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                )
+            }
         )
 }

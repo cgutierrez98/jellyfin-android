@@ -139,6 +139,19 @@ interface JellyfinApi {
         @Query("StartPositionTicks") startPositionTicks: Long? = null,
     )
 
+    @POST("Sessions/{sessionId}/Playing/{command}")
+    suspend fun sendPlaystateCommand(
+        @Path("sessionId") sessionId: String,
+        @Path("command") command: String,
+        @Query("seekPositionTicks") seekPositionTicks: Long? = null,
+    )
+
+    @POST("Sessions/{sessionId}/Command/{command}")
+    suspend fun sendGeneralCommand(
+        @Path("sessionId") sessionId: String,
+        @Path("command") command: String,
+    )
+
     companion object {
         const val DEFAULT_FIELDS = "PrimaryImageAspectRatio,Overview,Genres,DateCreated,MediaSources,UserData"
         const val DETAIL_FIELDS = "Overview,Genres,DateCreated,MediaSources,UserData,ChildCount,People"

@@ -195,6 +195,9 @@ fun JellyfinNavHost(container: AppContainer) {
                     onSetPin = { acc, pin ->
                         scope.launch { container.repository.setAccountPin(acc.userId, acc.serverUrl, pin) }
                     },
+                    onSetAvatarColor = { acc, colorIdx ->
+                        scope.launch { container.repository.setAccountAvatarColor(acc.userId, acc.serverUrl, colorIdx) }
+                    },
                     onDeleteProfile = { acc ->
                         scope.launch {
                             container.repository.removeSavedAccount(acc)

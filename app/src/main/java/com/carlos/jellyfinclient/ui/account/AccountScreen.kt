@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.SettingsRemote
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
@@ -69,6 +70,7 @@ import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
+import com.carlos.jellyfinclient.ui.components.TvRemoteDialog
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.profiles.PinEntryDialog
 import com.carlos.jellyfinclient.ui.profiles.SetPinDialog
@@ -639,6 +641,85 @@ fun AccountScreen(
                 checked = session.autoDeleteWatchedDownloads,
                 onCheckedChange = { checked ->
                     scope.launch { repository.saveAutoDeleteWatchedDownloads(checked) }
+                },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = JellyfinColors.Primary,
+                ),
+            )
+        }
+
+        // TV Remote Control card
+        var showRemoteDialog by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = { showRemoteDialog = true })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(JellyfinColors.PrimarySoft),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.SettingsRemote, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(20.dp))
+                }
+                Column {
+                    Text(text = "Mando a distancia TV", style = MaterialTheme.typography.titleMedium)
+                    Text(text = "Controla pausa, volumen y salto en tu Fire TV.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            Text(
+                text = "Abrir",
+                style = MaterialTheme.typography.labelMedium.copy(
+                    color = JellyfinColors.PrimaryLight,
+                    fontWeight = FontWeight.Bold,
+                ),
+            )
+        }
+        if (showRemoteDialog) {
+            TvRemoteDialog(repository = repository, onDismiss = { showRemoteDialog = false })
+        }
+
+        // Smart Downloads toggle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .tvFocusable(shape = RoundedCornerShape(18.dp), onClick = {
+                    scope.launch { repository.saveSmartDownloads(!session.smartDownloads) }
+                })
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = "Descargas inteligentes", style = MaterialTheme.typography.titleMedium)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "Descarga automáticamente el siguiente capítulo al terminar el actual.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Switch(
+                checked = session.smartDownloads,
+                onCheckedChange = { checked ->
+                    scope.launch { repository.saveSmartDownloads(checked) }
                 },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,

@@ -30,9 +30,15 @@ import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Fingerprint
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pin
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -99,6 +105,7 @@ fun ProfilePickerScreen(
     onSelectAccount: (SavedAccount) -> Unit,
     onAddProfile: () -> Unit,
     onSetPin: (SavedAccount, String?) -> Unit,
+    onSetAvatarColor: (SavedAccount, Int) -> Unit = { _, _ -> },
     onDeleteProfile: (SavedAccount) -> Unit,
 ) {
     var manageMode by remember { mutableStateOf(false) }
@@ -375,6 +382,11 @@ fun ProfilePickerScreen(
                 PendingPinAction.UNLOCK_REMOVE_PIN -> "Confirma tu PIN para quitarlo"
                 PendingPinAction.UNLOCK_DELETE -> "Confirma tu PIN para eliminar"
             },
+            allowBiometric = !isTv && action == PendingPinAction.UNLOCK_LOGIN,
+            onBiometricSuccess = {
+                pinTarget = null
+                onSelectAccount(account)
+            },
             onDismiss = { pinTarget = null },
             onPinEntered = { entered ->
                 val ok = PinHasher.verifyPin(entered, account.pinHash, account.pinSalt)
@@ -395,6 +407,9 @@ fun ProfilePickerScreen(
 
     // Manage profile dialog
     manageTarget?.let { account ->
+        val latestAccount = accounts.firstOrNull {
+            it.userId == account.userId && it.serverUrl.equals(account.serverUrl, ignoreCase = true)
+        } ?: account
         Dialog(onDismissRequest = { manageTarget = null }) {
             Column(
                 modifier = Modifier
@@ -406,39 +421,60 @@ fun ProfilePickerScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                ProfileAvatarTile(account = account, size = 68.dp, cornerRadius = 16.dp)
+                ProfileAvatarTile(account = latestAccount, size = 68.dp, cornerRadius = 16.dp)
                 Text(
-                    text = account.userName,
+                    text = latestAccount.userName,
                     style = MaterialTheme.typography.titleLarge,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = if (account.hasPin) "Protegido con PIN" else "Sin PIN de acceso",
+                    text = if (latestAccount.hasPin) "Protegido con PIN" else "Sin PIN de acceso",
                     style = MaterialTheme.typography.bodySmall.copy(
-                        color = if (account.hasPin) JellyfinColors.Success else JellyfinColors.Muted
+                        color = if (latestAccount.hasPin) JellyfinColors.Success else JellyfinColors.Muted
                     ),
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                // Color avatar picker
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    avatarGradients.forEachIndexed { idx, colors ->
+                        val selected = ((latestAccount.avatarColorIndex % avatarGradients.size) + avatarGradients.size) % avatarGradients.size == idx
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(colors))
+                                .border(
+                                    width = if (selected) 2.5.dp else 1.dp,
+                                    color = if (selected) Color.White else Color.White.copy(alpha = 0.25f),
+                                    shape = CircleShape,
+                                )
+                                .clickable { onSetAvatarColor(latestAccount, idx) },
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(2.dp))
 
                 DialogActionRow(
                     icon = Icons.Rounded.Pin,
-                    label = if (account.hasPin) "Cambiar PIN" else "Configurar PIN",
+                    label = if (latestAccount.hasPin) "Cambiar PIN" else "Configurar PIN",
                     tint = JellyfinColors.PrimaryLight,
                     onClick = {
                         manageTarget = null
-                        setPinTarget = account
+                        setPinTarget = latestAccount
                     },
                 )
 
-                if (account.hasPin) {
+                if (latestAccount.hasPin) {
                     DialogActionRow(
                         icon = Icons.Rounded.LockOpen,
                         label = "Quitar PIN",
                         tint = Color.White,
                         onClick = {
                             manageTarget = null
-                            onSetPin(account, null)
+                            onSetPin(latestAccount, null)
                         },
                     )
                 }
@@ -450,7 +486,7 @@ fun ProfilePickerScreen(
                     bgColor = JellyfinColors.Error.copy(alpha = 0.14f),
                     onClick = {
                         manageTarget = null
-                        onDeleteProfile(account)
+                        onDeleteProfile(latestAccount)
                     },
                 )
 
@@ -511,7 +547,11 @@ fun ProfileAvatarTile(
     size: Dp,
     cornerRadius: Dp = 18.dp,
 ) {
+    val context = LocalContext.current
     val colors = gradientFor(account)
+    val avatarUrl = remember(account.serverUrl, account.userId) {
+        "${account.serverUrl.trimEnd('/')}/Users/${account.userId}/Images/Primary?fillHeight=240&fillWidth=240&quality=90"
+    }
     Box(
         modifier = Modifier
             .size(size)
@@ -526,6 +566,17 @@ fun ProfileAvatarTile(
             fontSize = (size.value * 0.42f).sp,
             fontWeight = FontWeight.ExtraBold,
         )
+        if (account.serverUrl.isNotBlank() && account.userId.isNotBlank()) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(avatarUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = account.userName,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
     }
 }
 
@@ -534,9 +585,15 @@ fun PinEntryDialog(
     account: SavedAccount,
     title: String = "Introduce el PIN",
     subtitle: String? = null,
+    allowBiometric: Boolean = false,
+    onBiometricSuccess: () -> Unit = {},
     onDismiss: () -> Unit,
     onPinEntered: (String) -> Boolean,
 ) {
+    val context = LocalContext.current
+    val biometricAvailable = remember(context, allowBiometric) {
+        allowBiometric && canUseBiometrics(context) && context.findFragmentActivity() != null
+    }
     var digits by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     val shakeOffset = remember { Animatable(0f) }
@@ -670,6 +727,41 @@ fun PinEntryDialog(
                     },
                     onCancel = onDismiss,
                 )
+
+                if (biometricAvailable) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(JellyfinColors.PrimarySoft)
+                            .border(1.dp, JellyfinColors.Primary.copy(alpha = 0.5f), RoundedCornerShape(50))
+                            .clickable {
+                                val activity = context.findFragmentActivity() ?: return@clickable
+                                showBiometricPrompt(
+                                    activity = activity,
+                                    title = "Desbloquear ${account.userName}",
+                                    subtitle = "Usa tu huella o rostro para entrar",
+                                    onSuccess = onBiometricSuccess,
+                                )
+                            }
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Fingerprint,
+                            contentDescription = null,
+                            tint = JellyfinColors.PrimaryLight,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "Usar huella",
+                            color = JellyfinColors.PrimaryLight,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
             }
         }
     }

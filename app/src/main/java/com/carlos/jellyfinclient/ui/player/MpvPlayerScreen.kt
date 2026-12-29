@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.BrightnessMedium
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Pause
@@ -159,6 +160,9 @@ fun MpvPlayerOverlay(
     var showNextOverlay by remember { mutableStateOf(false) }
     var nextCountdown by remember { mutableIntStateOf(5) }
     var completionReported by remember(url) { mutableStateOf(false) }
+    var sleepRemainingSec by remember { mutableLongStateOf(0L) }
+    var sleepStopAtEnd by remember { mutableStateOf(false) }
+    var showSleepDialog by remember { mutableStateOf(false) }
 
     var gestureHudLabel by remember { mutableStateOf<String?>(null) }
     var gestureHudIsBrightness by remember { mutableStateOf(true) }
@@ -343,7 +347,9 @@ fun MpvPlayerOverlay(
                 if ((eof || (durMs > 0L && posMs >= (durMs * 0.96).toLong())) && !completionReported && durMs > 0L) {
                     completionReported = true
                     onPlaybackCompleted()
-                    if (eof && nextEpisode != null) {
+                    if (eof && sleepStopAtEnd) {
+                        sleepStopAtEnd = false
+                    } else if (eof && nextEpisode != null) {
                         nextCountdown = 5
                         showNextOverlay = true
                         showControls = false
@@ -782,6 +788,12 @@ fun MpvPlayerOverlay(
                         },
                     )
                     GlassPillButton(
+                        icon = Icons.Rounded.Bedtime,
+                        label = formatSleepBadge(sleepRemainingSec, sleepStopAtEnd),
+                        accent = sleepRemainingSec > 0L || sleepStopAtEnd,
+                        onClick = { showSleepDialog = true },
+                    )
+                    GlassPillButton(
                         icon = Icons.Rounded.LockOpen,
                         label = null,
                         onClick = { controlsLocked = true },
@@ -1004,6 +1016,30 @@ fun MpvPlayerOverlay(
                     ) { Text("Cancelar", color = Color.White, fontSize = 12.sp) }
                 }
             }
+        }
+
+        LaunchedEffect(sleepRemainingSec) {
+            if (sleepRemainingSec <= 0L) return@LaunchedEffect
+            delay(1000)
+            val next = sleepRemainingSec - 1L
+            sleepRemainingSec = next
+            if (next == 0L) {
+                runCatching { mpv?.setPropertyBoolean("pause", true) }
+                isPaused = true
+                showControls = true
+            }
+        }
+
+        if (showSleepDialog) {
+            SleepTimerDialog(
+                remainingSeconds = sleepRemainingSec,
+                stopAtEndOfItem = sleepStopAtEnd,
+                onSelect = { opt ->
+                    sleepRemainingSec = (opt.minutes ?: 0) * 60L
+                    sleepStopAtEnd = opt.stopAtEndOfItem
+                },
+                onDismiss = { showSleepDialog = false },
+            )
         }
 
         if (showAudioDialog) {

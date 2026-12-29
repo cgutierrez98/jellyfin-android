@@ -165,6 +165,7 @@ fun PosterCard(
     serverUrl: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val imageUrl = UrlUtils.buildPrimaryImageUrl(
         serverUrl = serverUrl,
@@ -172,7 +173,11 @@ fun PosterCard(
         tag = item.imageTags["Primary"],
     )
     Column(
-        modifier = modifier.tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick),
+        modifier = modifier.tvFocusable(
+            shape = RoundedCornerShape(10.dp),
+            onLongClick = onLongClick,
+            onClick = onClick,
+        ),
     ) {
         Box(
             modifier = Modifier
