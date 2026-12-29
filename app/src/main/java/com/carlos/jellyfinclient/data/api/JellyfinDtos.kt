@@ -140,6 +140,18 @@ data class NowPlayingItemDto(
 )
 
 @Serializable
+data class ClientCapabilitiesRequest(
+    @SerialName("PlayableMediaTypes") val playableMediaTypes: List<String> = listOf("Video"),
+    @SerialName("SupportedCommands") val supportedCommands: List<String> = listOf(
+        "PlayPause", "Pause", "Unpause", "Stop", "Seek",
+        "Rewind", "FastForward", "NextTrack", "PreviousTrack",
+        "VolumeUp", "VolumeDown", "ToggleMute", "Mute", "Unmute",
+    ),
+    @SerialName("SupportsMediaControl") val supportsMediaControl: Boolean = true,
+    @SerialName("SupportsPersistentIdentifier") val supportsPersistentIdentifier: Boolean = true,
+)
+
+@Serializable
 data class SessionInfoDto(
     @SerialName("Id") val id: String = "",
     @SerialName("DeviceName") val deviceName: String = "",

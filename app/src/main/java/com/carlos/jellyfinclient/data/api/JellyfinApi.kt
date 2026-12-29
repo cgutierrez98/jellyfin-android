@@ -152,6 +152,11 @@ interface JellyfinApi {
         @Path("command") command: String,
     )
 
+    @POST("Sessions/Capabilities/Full")
+    suspend fun postCapabilities(
+        @Body capabilities: ClientCapabilitiesRequest,
+    )
+
     companion object {
         const val DEFAULT_FIELDS = "PrimaryImageAspectRatio,Overview,Genres,DateCreated,MediaSources,UserData"
         const val DETAIL_FIELDS = "Overview,Genres,DateCreated,MediaSources,UserData,ChildCount,People"

@@ -1041,6 +1041,51 @@ fun MpvPlayerOverlay(
             }
         }
 
+        LaunchedEffect(mpv) {
+            com.carlos.jellyfinclient.data.remote.RemoteControlBus.commands.collect { cmd ->
+                when (cmd) {
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.PlayPause -> {
+                        val next = !isPaused
+                        runCatching { mpv?.setPropertyBoolean("pause", next) }
+                        isPaused = next
+                        showControls = true
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.Pause -> {
+                        runCatching { mpv?.setPropertyBoolean("pause", true) }
+                        isPaused = true
+                        showControls = true
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.Unpause -> {
+                        runCatching { mpv?.setPropertyBoolean("pause", false) }
+                        isPaused = false
+                        showControls = true
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.Stop -> {
+                        onBack((positionSec * 1000).toLong())
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.Rewind -> {
+                        runCatching { mpv?.command(arrayOf("seek", "-10", "relative")) }
+                        showControls = true
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.FastForward -> {
+                        runCatching { mpv?.command(arrayOf("seek", "10", "relative")) }
+                        showControls = true
+                    }
+                    is com.carlos.jellyfinclient.data.remote.RemoteCommand.Seek -> {
+                        val sec = cmd.positionMs / 1000.0
+                        runCatching { mpv?.command(arrayOf("seek", sec.toString(), "absolute")) }
+                        showControls = true
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.NextTrack -> {
+                        nextEpisode?.let { onSelectEpisode(it) }
+                    }
+                    com.carlos.jellyfinclient.data.remote.RemoteCommand.PreviousTrack -> {
+                        previousEpisode?.let { onSelectEpisode(it) }
+                    }
+                }
+            }
+        }
+
         if (showSleepDialog) {
             SleepTimerDialog(
                 remainingSeconds = sleepRemainingSec,

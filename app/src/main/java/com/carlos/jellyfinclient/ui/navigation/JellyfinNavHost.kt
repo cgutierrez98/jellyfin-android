@@ -42,6 +42,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -286,6 +287,22 @@ private fun AuthenticatedApp(
     val currentRoute = backStackEntry?.destination?.route
     val showBottomBar = currentRoute in bottomTabs.map { it.route }
     val pendingUpdate by AppUpdateState.availableUpdate.collectAsState()
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val remoteClient = remember(context) {
+        com.carlos.jellyfinclient.data.remote.RemoteSessionClient(context) {
+            container.repository.reportCapabilities()
+        }
+    }
+    DisposableEffect(activeSession.serverUrl, activeSession.accessToken, activeSession.deviceId) {
+        remoteClient.start(activeSession)
+        onDispose { remoteClient.stop() }
+    }
+    LaunchedEffect(Unit) {
+        com.carlos.jellyfinclient.data.remote.RemoteControlBus.playRequests.collect { req ->
+            navController.navigate("player/${req.itemId}?startMs=${req.startMs}")
+        }
+    }
 
     LaunchedEffect(Unit) {
         AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -200,6 +201,22 @@ private fun TvAuthenticatedApp(
     val isPlayer = currentRoute?.startsWith("player/") == true
     val showRail = !isPlayer
     val pendingUpdate by AppUpdateState.availableUpdate.collectAsState()
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val remoteClient = remember(context) {
+        com.carlos.jellyfinclient.data.remote.RemoteSessionClient(context) {
+            container.repository.reportCapabilities()
+        }
+    }
+    DisposableEffect(activeSession.serverUrl, activeSession.accessToken, activeSession.deviceId) {
+        remoteClient.start(activeSession)
+        onDispose { remoteClient.stop() }
+    }
+    LaunchedEffect(Unit) {
+        com.carlos.jellyfinclient.data.remote.RemoteControlBus.playRequests.collect { req ->
+            navController.navigate("player/${req.itemId}?startMs=${req.startMs}")
+        }
+    }
 
     LaunchedEffect(Unit) {
         AppUpdater.checkLatestRelease(BuildConfig.VERSION_NAME).onSuccess { found ->

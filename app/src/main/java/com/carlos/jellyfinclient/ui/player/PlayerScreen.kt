@@ -1813,6 +1813,52 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(exoPlayer) {
+        com.carlos.jellyfinclient.data.remote.RemoteControlBus.commands.collect { cmd ->
+            when (cmd) {
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.PlayPause -> {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                    showControls = true
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.Pause -> {
+                    exoPlayer.pause()
+                    showControls = true
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.Unpause -> {
+                    exoPlayer.play()
+                    showControls = true
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.Stop -> onBack()
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.Rewind -> {
+                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                    showControls = true
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.FastForward -> {
+                    val dur = exoPlayer.duration.coerceAtLeast(0L)
+                    val target = exoPlayer.currentPosition + 10_000L
+                    exoPlayer.seekTo(if (dur > 0L) target.coerceAtMost(dur) else target)
+                    showControls = true
+                }
+                is com.carlos.jellyfinclient.data.remote.RemoteCommand.Seek -> {
+                    exoPlayer.seekTo(cmd.positionMs.coerceAtLeast(0L))
+                    showControls = true
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.NextTrack -> {
+                    nextEpisode?.let { next ->
+                        activeItemId = next.id
+                        activeStartMs = 0L
+                    }
+                }
+                com.carlos.jellyfinclient.data.remote.RemoteCommand.PreviousTrack -> {
+                    previousEpisode?.let { prev ->
+                        activeItemId = prev.id
+                        activeStartMs = 0L
+                    }
+                }
+            }
+        }
+    }
+
     LaunchedEffect(sleepTriggeredHint) {
         if (sleepTriggeredHint != null) {
             delay(4000)

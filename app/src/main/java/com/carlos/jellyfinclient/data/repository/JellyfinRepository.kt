@@ -422,6 +422,11 @@ class JellyfinRepository(
         api.sendGeneralCommand(sessionId = sessionId, command = command)
     }
 
+    suspend fun reportCapabilities(): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.postCapabilities(com.carlos.jellyfinclient.data.api.ClientCapabilitiesRequest())
+    }
+
     suspend fun getUserStats(): Result<UserStats> = withFallback { session, api ->
         val movies = runCatching {
             api.getItems(
