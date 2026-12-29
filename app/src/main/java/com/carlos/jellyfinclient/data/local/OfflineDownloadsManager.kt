@@ -182,7 +182,7 @@ class OfflineDownloadsManager(private val context: Context) {
         val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(url))
             .setTitle(item.name)
-            .setDescription("Descarga offline de Jellyfin")
+            .setDescription("Descarga offline de CStream")
             .addRequestHeader(
                 "Authorization",
                 buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken),
@@ -239,6 +239,7 @@ class OfflineDownloadsManager(private val context: Context) {
                         .addRequestHeader("X-Emby-Token", session.accessToken)
                         .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
                         .setDestinationUri(Uri.fromFile(subFile))
+                        .setAllowedOverMetered(session.allowMeteredDownloads)
                     dm.enqueue(subReq)
                     offlineSubs.add(
                         OfflineSubtitle(
