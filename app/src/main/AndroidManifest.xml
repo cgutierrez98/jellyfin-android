@@ -33,6 +33,7 @@
 
         <activity-alias
             android:name=".MainActivityCrimson"
+            android:banner="@drawable/tv_banner"
             android:enabled="true"
             android:exported="true"
             android:icon="@mipmap/ic_launcher"
@@ -47,6 +48,7 @@
 
         <activity-alias
             android:name=".MainActivityDisney"
+            android:banner="@drawable/tv_banner_disney"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_disney"
@@ -61,6 +63,7 @@
 
         <activity-alias
             android:name=".MainActivityPrime"
+            android:banner="@drawable/tv_banner_prime"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_prime"
@@ -75,6 +78,7 @@
 
         <activity-alias
             android:name=".MainActivityAppleTv"
+            android:banner="@drawable/tv_banner_apple"
             android:enabled="false"
             android:exported="true"
             android:icon="@mipmap/ic_launcher_apple"
