@@ -131,3 +131,13 @@ data class MediaSegmentDto(
     @SerialName("StartTicks") val startTicks: Long = 0L,
     @SerialName("EndTicks") val endTicks: Long = 0L,
 )
+
+@Serializable
+data class SessionInfoDto(
+    @SerialName("Id") val id: String = "",
+    @SerialName("DeviceName") val deviceName: String = "",
+    @SerialName("DeviceId") val deviceId: String = "",
+    @SerialName("Client") val client: String = "",
+    @SerialName("UserName") val userName: String = "",
+    @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = false,
+)

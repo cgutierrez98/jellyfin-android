@@ -542,9 +542,23 @@ fun PlayerScreen(
             }
             val primarySource = detail.mediaSources.firstOrNull()
             mediaSourceId = primarySource?.id ?: detail.id
-            externalSubtitles = primarySource?.mediaStreams
-                ?.filter { it.type.equals("Subtitle", ignoreCase = true) && it.isExternal }
-                .orEmpty()
+            val streams = primarySource?.mediaStreams.orEmpty()
+            externalSubtitles = streams
+                .filter { it.type.equals("Subtitle", ignoreCase = true) && it.isExternal }
+            // Smart auto-switch to libmpv for tricky codecs/subtitles (Hi10P, DTS, TrueHD, ASS/SSA)
+            if (!session.preferMpv && !useMpv) {
+                val needsMpv = streams.any { st ->
+                    val codec = st.codec?.lowercase().orEmpty()
+                    val title = st.displayTitle?.lowercase().orEmpty()
+                    when (st.type.lowercase()) {
+                        "video" -> codec == "h264" && (title.contains("10-bit") || title.contains("10 bit") || title.contains("hi10"))
+                        "audio" -> codec in setOf("dts", "dca", "truehd", "mlp")
+                        "subtitle" -> codec in setOf("ass", "ssa")
+                        else -> false
+                    }
+                }
+                if (needsMpv) useMpv = true
+            }
             mediaSegments = repository.getMediaSegments(activeItemId)
 
             val seriesId = detail.seriesId

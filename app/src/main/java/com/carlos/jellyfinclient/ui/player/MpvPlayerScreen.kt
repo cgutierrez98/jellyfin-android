@@ -151,6 +151,7 @@ fun MpvPlayerOverlay(
 
     var showAudioDialog by remember { mutableStateOf(false) }
     var showSubDialog by remember { mutableStateOf(false) }
+    var subDelaySec by remember { mutableDoubleStateOf(0.0) }
     var showEpisodesDialog by remember { mutableStateOf(false) }
     var audioTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
     var subTracks by remember { mutableStateOf<List<MpvTrack>>(emptyList()) }
@@ -1023,6 +1024,12 @@ fun MpvPlayerOverlay(
                 title = "Subtítulos",
                 tracks = subTracks,
                 allowDisable = true,
+                subDelaySec = subDelaySec,
+                onAdjustSubDelay = { delta ->
+                    val next = if (delta == 0.0) 0.0 else (subDelaySec + delta).coerceIn(-10.0, 10.0)
+                    subDelaySec = next
+                    runCatching { mpv?.setPropertyDouble("sub-delay", next) }
+                },
                 onSelect = { id ->
                     runCatching { mpv?.setPropertyInt("sid", id) }
                     showSubDialog = false
@@ -1087,6 +1094,8 @@ private fun MpvTrackDialog(
     title: String,
     tracks: List<MpvTrack>,
     allowDisable: Boolean,
+    subDelaySec: Double? = null,
+    onAdjustSubDelay: ((Double) -> Unit)? = null,
     onSelect: (Int) -> Unit,
     onDisable: () -> Unit,
     onDismiss: () -> Unit,
@@ -1097,6 +1106,46 @@ private fun MpvTrackDialog(
         title = { Text(title, color = Color.White) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (subDelaySec != null && onAdjustSubDelay != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "Desfase: %.1fs".format(subDelaySec),
+                            color = Color.White,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(JellyfinColors.PrimarySoft)
+                                    .clickable { onAdjustSubDelay(-0.5) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) { Text("-0.5s", color = JellyfinColors.PrimaryLight, fontSize = 12.sp) }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(JellyfinColors.Surface)
+                                    .clickable { onAdjustSubDelay(0.0) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            ) { Text("0s", color = Color.White, fontSize = 12.sp) }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(JellyfinColors.PrimarySoft)
+                                    .clickable { onAdjustSubDelay(0.5) }
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                            ) { Text("+0.5s", color = JellyfinColors.PrimaryLight, fontSize = 12.sp) }
+                        }
+                    }
+                }
                 if (allowDisable) {
                     val noneSelected = tracks.none { it.selected }
                     Row(

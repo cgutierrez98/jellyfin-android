@@ -50,6 +50,7 @@ import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.theme.AppIconManager
 import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import com.carlos.jellyfinclient.ui.theme.SkinPalette
@@ -314,7 +315,10 @@ fun TvAccountScreen(
                                         modifier = Modifier
                                             .weight(1f)
                                             .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
-                                                scope.launch { repository.saveAppSkin(skin.id) }
+                                                scope.launch {
+                                                    repository.saveAppSkin(skin.id)
+                                                    AppIconManager.applyIconForSkin(context, skin)
+                                                }
                                             })
                                             .clip(RoundedCornerShape(10.dp))
                                             .background(palette.background)

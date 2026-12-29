@@ -21,6 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
@@ -229,7 +232,9 @@ fun HomeScreen(
     }
 
     val currentFeed = feed ?: return
-    val hero = currentFeed.latestItems.firstOrNull() ?: currentFeed.resumeItems.firstOrNull()
+    val heroItems = remember(currentFeed.latestItems, currentFeed.resumeItems) {
+        (currentFeed.resumeItems.take(2) + currentFeed.latestItems).distinctBy { it.id }.take(5)
+    }
     val topTen = currentFeed.latestItems.take(10)
 
     PullToRefreshBox(
@@ -301,42 +306,79 @@ fun HomeScreen(
                 }
             }
 
-            // Distinct Hero layout per skin
-            hero?.let { item ->
+            // Distinct Hero auto-advancing carousel per skin (5 featured items)
+            if (heroItems.isNotEmpty()) {
                 item {
-                    val onHeroPlay = {
-                        val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
-                        if (item.type.equals("Series", ignoreCase = true)) {
-                            onOpenDetail(item.id)
-                        } else {
-                            onPlayItem(item.id, startMs)
+                    val pagerState = rememberPagerState(pageCount = { heroItems.size })
+                    LaunchedEffect(pagerState, heroItems.size) {
+                        if (heroItems.size > 1) {
+                            while (true) {
+                                kotlinx.coroutines.delay(7_000)
+                                val next = (pagerState.currentPage + 1) % heroItems.size
+                                pagerState.animateScrollToPage(next)
+                            }
                         }
                     }
-                    when (activeSkin) {
-                        AppSkin.NETFLIX -> NetflixBillboard(
-                            item = item,
-                            serverUrl = serverUrl,
-                            onPlay = onHeroPlay,
-                            onDetails = { onOpenDetail(item.id) },
-                        )
-                        AppSkin.DISNEY -> DisneyHeroCard(
-                            item = item,
-                            serverUrl = serverUrl,
-                            onPlay = onHeroPlay,
-                            onDetails = { onOpenDetail(item.id) },
-                        )
-                        AppSkin.PRIME -> PrimeHeroBanner(
-                            item = item,
-                            serverUrl = serverUrl,
-                            onPlay = onHeroPlay,
-                            onDetails = { onOpenDetail(item.id) },
-                        )
-                        AppSkin.APPLE_TV -> AppleTvHeroCard(
-                            item = item,
-                            serverUrl = serverUrl,
-                            onPlay = onHeroPlay,
-                            onDetails = { onOpenDetail(item.id) },
-                        )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { page ->
+                            val item = heroItems[page]
+                            val onHeroPlay = {
+                                val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
+                                if (item.type.equals("Series", ignoreCase = true)) {
+                                    onOpenDetail(item.id)
+                                } else {
+                                    onPlayItem(item.id, startMs)
+                                }
+                            }
+                            when (activeSkin) {
+                                AppSkin.NETFLIX -> NetflixBillboard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onPlay = onHeroPlay,
+                                    onDetails = { onOpenDetail(item.id) },
+                                )
+                                AppSkin.DISNEY -> DisneyHeroCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onPlay = onHeroPlay,
+                                    onDetails = { onOpenDetail(item.id) },
+                                )
+                                AppSkin.PRIME -> PrimeHeroBanner(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onPlay = onHeroPlay,
+                                    onDetails = { onOpenDetail(item.id) },
+                                )
+                                AppSkin.APPLE_TV -> AppleTvHeroCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onPlay = onHeroPlay,
+                                    onDetails = { onOpenDetail(item.id) },
+                                )
+                            }
+                        }
+                        if (heroItems.size > 1) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                repeat(heroItems.size) { idx ->
+                                    val selected = pagerState.currentPage == idx
+                                    Box(
+                                        modifier = Modifier
+                                            .height(6.dp)
+                                            .width(if (selected) 18.dp else 6.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (selected) JellyfinColors.PrimaryLight else Color.White.copy(alpha = 0.28f)
+                                            ),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

@@ -24,7 +24,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Favorite
@@ -98,6 +101,9 @@ fun DetailScreen(
     var favorite by remember(itemId) { mutableStateOf(false) }
     var loading by remember(itemId) { mutableStateOf(true) }
     var error by remember(itemId) { mutableStateOf<String?>(null) }
+    var showCastDialog by remember { mutableStateOf(false) }
+    var remoteSessions by remember { mutableStateOf<List<com.carlos.jellyfinclient.data.api.SessionInfoDto>>(emptyList()) }
+    var castMessage by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
     var initialLoadDone by remember(itemId) { mutableStateOf(false) }
@@ -477,6 +483,30 @@ fun DetailScreen(
                             ),
                         )
                     }
+
+                    // Send to Fire TV / Remote Jellyfin session
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .tvFocusable(shape = RoundedCornerShape(6.dp), onClick = {
+                                scope.launch {
+                                    castMessage = null
+                                    remoteSessions = repository.getActiveRemoteSessions().getOrDefault(emptyList())
+                                    showCastDialog = true
+                                }
+                            })
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(JellyfinColors.SurfaceElevated)
+                            .border(1.dp, JellyfinColors.Border, RoundedCornerShape(6.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Cast,
+                            contentDescription = "Enviar a TV",
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
 
                 if (!detail.overview.isNullOrBlank()) {
@@ -504,7 +534,35 @@ fun DetailScreen(
                         modifier = Modifier.weight(1f),
                     )
                     if (episodes.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        val nextThree = episodes.filter { it.userData?.played != true && downloadStatuses[it.id] == null }.take(3)
+                        if (nextThree.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                        currentSession?.let { sess ->
+                                            nextThree.forEach { ep ->
+                                                appContainer.offlineDownloads.enqueueDownload(sess, ep)
+                                            }
+                                        }
+                                    })
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(JellyfinColors.SurfaceElevated)
+                                    .border(1.dp, JellyfinColors.Border, RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 9.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = "Próx. ${nextThree.size}",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        color = Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                         val pendingCount = episodes.count { ep -> downloadStatuses[ep.id] == null }
                         if (pendingCount > 0) {
                             Row(
@@ -714,6 +772,60 @@ fun DetailScreen(
                 }
             }
         }
+    }
+
+    if (showCastDialog) {
+        AlertDialog(
+            onDismissRequest = { showCastDialog = false },
+            containerColor = JellyfinColors.Surface,
+            title = { Text("Enviar a otro dispositivo", color = Color.White) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    castMessage?.let {
+                        Text(it, color = JellyfinColors.Success, style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (remoteSessions.isEmpty()) {
+                        Text(
+                            "No hay otros dispositivos Jellyfin activos ahora mismo (abre CStream en el Fire TV Stick primero).",
+                            color = JellyfinColors.Muted,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        remoteSessions.forEach { sess ->
+                            val label = listOfNotNull(
+                                sess.deviceName.takeIf { it.isNotBlank() },
+                                sess.client.takeIf { it.isNotBlank() },
+                            ).joinToString(" • ").ifBlank { sess.id }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(JellyfinColors.SurfaceElevated)
+                                    .clickable {
+                                        scope.launch {
+                                            val startMs = UrlUtils.ticksToMs(detail.userData?.playbackPositionTicks ?: 0L)
+                                            repository.playOnRemoteSession(sess.id, detail.id, startMs)
+                                                .onSuccess { castMessage = "Enviado a $label" }
+                                                .onFailure { castMessage = "No se pudo enviar" }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Cast, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(18.dp))
+                                Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCastDialog = false }) {
+                    Text("Cerrar", color = JellyfinColors.PrimaryLight)
+                }
+            },
+        )
     }
 }
 

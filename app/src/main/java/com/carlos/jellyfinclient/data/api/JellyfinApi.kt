@@ -128,6 +128,17 @@ interface JellyfinApi {
     @POST("Sessions/Playing/Stopped")
     suspend fun reportPlaybackStopped(@Body request: PlaybackStopRequest)
 
+    @GET("Sessions")
+    suspend fun getSessions(): List<SessionInfoDto>
+
+    @POST("Sessions/{sessionId}/Playing")
+    suspend fun playOnRemoteSession(
+        @Path("sessionId") sessionId: String,
+        @Query("PlayCommand") playCommand: String = "PlayNow",
+        @Query("ItemIds") itemIds: String,
+        @Query("StartPositionTicks") startPositionTicks: Long? = null,
+    )
+
     companion object {
         const val DEFAULT_FIELDS = "PrimaryImageAspectRatio,Overview,Genres,DateCreated,MediaSources,UserData"
         const val DETAIL_FIELDS = "Overview,Genres,DateCreated,MediaSources,UserData,ChildCount,People"

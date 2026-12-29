@@ -9,6 +9,7 @@ import com.carlos.jellyfinclient.data.api.MediaSegmentDto
 import com.carlos.jellyfinclient.data.api.PlaybackProgressRequest
 import com.carlos.jellyfinclient.data.api.PlaybackStartRequest
 import com.carlos.jellyfinclient.data.api.PlaybackStopRequest
+import com.carlos.jellyfinclient.data.api.SessionInfoDto
 import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.SavedAccount
@@ -24,6 +25,12 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
 import java.util.concurrent.TimeUnit
+
+data class UserStats(
+    val watchedMovies: Int = 0,
+    val watchedEpisodes: Int = 0,
+    val favorites: Int = 0,
+)
 
 data class HomeFeed(
     val resumeItems: List<BaseItemDto>,
@@ -351,6 +358,54 @@ class JellyfinRepository(
 
     suspend fun saveAutoDeleteWatchedDownloads(autoDelete: Boolean) {
         sessionStore.saveAutoDeleteWatchedDownloads(autoDelete)
+    }
+
+    suspend fun getActiveRemoteSessions(): Result<List<SessionInfoDto>> = withFallback { session, api ->
+        api.getSessions().filter {
+            it.id.isNotBlank() && it.deviceId != session.deviceId
+        }
+    }
+
+    suspend fun playOnRemoteSession(
+        sessionId: String,
+        itemId: String,
+        startPositionMs: Long = 0L,
+    ): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.playOnRemoteSession(
+            sessionId = sessionId,
+            playCommand = "PlayNow",
+            itemIds = itemId,
+            startPositionTicks = if (startPositionMs > 0L) UrlUtils.msToTicks(startPositionMs) else null,
+        )
+    }
+
+    suspend fun getUserStats(): Result<UserStats> = withFallback { session, api ->
+        val movies = runCatching {
+            api.getItems(
+                userId = session.userId,
+                includeItemTypes = "Movie",
+                filters = "IsPlayed",
+                limit = 1,
+            ).totalRecordCount
+        }.getOrDefault(0)
+        val episodes = runCatching {
+            api.getItems(
+                userId = session.userId,
+                includeItemTypes = "Episode",
+                filters = "IsPlayed",
+                limit = 1,
+            ).totalRecordCount
+        }.getOrDefault(0)
+        val favs = runCatching {
+            api.getItems(
+                userId = session.userId,
+                includeItemTypes = "Movie,Series",
+                filters = "IsFavorite",
+                limit = 1,
+            ).totalRecordCount
+        }.getOrDefault(0)
+        UserStats(watchedMovies = movies, watchedEpisodes = episodes, favorites = favs)
     }
 
     suspend fun saveAppSkin(skinId: String) {

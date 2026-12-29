@@ -66,6 +66,7 @@ import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.theme.AppIconManager
 import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import com.carlos.jellyfinclient.ui.theme.SkinPalette
@@ -82,6 +83,7 @@ fun AccountScreen(
     var fallbackUrl by remember(session.fallbackServerUrl) { mutableStateOf(session.fallbackServerUrl) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     Column(
         modifier = Modifier
@@ -330,7 +332,10 @@ fun AccountScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .tvFocusable(shape = RoundedCornerShape(12.dp), onClick = {
-                                        scope.launch { repository.saveAppSkin(skin.id) }
+                                        scope.launch {
+                                            repository.saveAppSkin(skin.id)
+                                            AppIconManager.applyIconForSkin(context, skin)
+                                        }
                                     })
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(palette.background)
@@ -574,7 +579,6 @@ fun AccountScreen(
         }
 
         // Offline downloads section
-        val context = LocalContext.current
         val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
         val downloads by offlineManager.downloadsFlow.collectAsState()
         var downloadStatuses by remember { mutableStateOf<Map<String, OfflineDownloadStatus>>(emptyMap()) }
@@ -669,6 +673,35 @@ fun AccountScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // CStream Stats card
+        var userStats by remember { mutableStateOf<com.carlos.jellyfinclient.data.repository.UserStats?>(null) }
+        LaunchedEffect(session.userId) {
+            repository.getUserStats().onSuccess { userStats = it }
+        }
+        val offlineSizeBytes = remember(downloads) {
+            downloads.sumOf { File(it.filePath).length() }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(text = "CStream Stats", style = MaterialTheme.typography.titleMedium)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                StatPill("Películas", (userStats?.watchedMovies ?: 0).toString(), Modifier.weight(1f))
+                StatPill("Episodios", (userStats?.watchedEpisodes ?: 0).toString(), Modifier.weight(1f))
+                StatPill("Favoritos", (userStats?.favorites ?: 0).toString(), Modifier.weight(1f))
+                StatPill("Offline", offlineManager.formatSizeBytes(offlineSizeBytes), Modifier.weight(1f))
             }
         }
 
@@ -895,6 +928,28 @@ fun AccountScreen(
             )
         }
         Spacer(modifier = Modifier.height(72.dp))
+    }
+}
+
+@Composable
+private fun StatPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(JellyfinColors.SurfaceElevated)
+            .padding(vertical = 10.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                color = JellyfinColors.PrimaryLight,
+                fontWeight = FontWeight.ExtraBold,
+            ),
+            maxLines = 1,
+        )
+        Text(text = label, style = MaterialTheme.typography.labelSmall.copy(color = JellyfinColors.Muted), maxLines = 1)
     }
 }
 
