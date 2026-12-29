@@ -71,6 +71,7 @@ import com.carlos.jellyfinclient.ui.components.ResumeCard
 import com.carlos.jellyfinclient.ui.components.ShimmerBox
 import com.carlos.jellyfinclient.ui.components.rememberCrossfadeRequest
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import com.carlos.jellyfinclient.widget.ResumeWidgetStore
 import kotlinx.coroutines.launch
@@ -90,6 +91,15 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
 
     var initialLoadDone by remember { mutableStateOf(false) }
+    var skinFilter by remember { mutableStateOf("All") }
+    val activeSkin = JellyfinColors.activeSkin
+
+    fun matchesFilter(item: BaseItemDto): Boolean = when (skinFilter) {
+        "Movie" -> item.type.equals("Movie", ignoreCase = true)
+        "Series" -> item.type.equals("Series", ignoreCase = true) || item.type.equals("Episode", ignoreCase = true)
+        "Favorite" -> item.userData?.isFavorite == true
+        else -> true
+    }
 
     val context = LocalContext.current
     val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
@@ -234,31 +244,36 @@ fun HomeScreen(
             contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            // Netflix-style top bar
+            // Top bar adapted to active skin
             item {
+                val brandLabel = when (activeSkin) {
+                    AppSkin.NETFLIX -> "Para ti"
+                    AppSkin.DISNEY -> "CStream+"
+                    AppSkin.PRIME -> "prime video"
+                }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "C",
-                            color = JellyfinColors.Primary,
-                            fontSize = 30.sp,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = (-1).sp,
-                        )
-                        Text(
-                            text = "Para ti",
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            modifier = Modifier.weight(1f),
-                        )
+                    Text(
+                        text = if (activeSkin == AppSkin.PRIME) "CStream" else "C",
+                        color = JellyfinColors.Primary,
+                        fontSize = if (activeSkin == AppSkin.PRIME) 22.sp else 30.sp,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = (-1).sp,
+                    )
+                    Text(
+                        text = if (activeSkin == AppSkin.PRIME) "video" else brandLabel,
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = if (activeSkin == AppSkin.PRIME) JellyfinColors.PrimaryLight else Color.White,
+                        ),
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (activeSkin == AppSkin.NETFLIX) {
                         Box(
                             modifier = Modifier
                                 .tvFocusable(shape = RoundedCornerShape(50), onClick = {
@@ -285,31 +300,78 @@ fun HomeScreen(
                 }
             }
 
-            // Tall Netflix Billboard Card
+            // Distinct Hero layout per skin
             hero?.let { item ->
                 item {
-                    NetflixBillboard(
-                        item = item,
-                        serverUrl = serverUrl,
-                        onPlay = {
-                            val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
-                            if (item.type.equals("Series", ignoreCase = true)) {
-                                onOpenDetail(item.id)
-                            } else {
-                                onPlayItem(item.id, startMs)
+                    val onHeroPlay = {
+                        val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
+                        if (item.type.equals("Series", ignoreCase = true)) {
+                            onOpenDetail(item.id)
+                        } else {
+                            onPlayItem(item.id, startMs)
+                        }
+                    }
+                    when (activeSkin) {
+                        AppSkin.NETFLIX -> NetflixBillboard(
+                            item = item,
+                            serverUrl = serverUrl,
+                            onPlay = onHeroPlay,
+                            onDetails = { onOpenDetail(item.id) },
+                        )
+                        AppSkin.DISNEY -> DisneyHeroCard(
+                            item = item,
+                            serverUrl = serverUrl,
+                            onPlay = onHeroPlay,
+                            onDetails = { onOpenDetail(item.id) },
+                        )
+                        AppSkin.PRIME -> PrimeHeroBanner(
+                            item = item,
+                            serverUrl = serverUrl,
+                            onPlay = onHeroPlay,
+                            onDetails = { onOpenDetail(item.id) },
+                        )
+                    }
+                }
+            }
+
+            // Skin-specific navigation strip right below the hero
+            if (activeSkin == AppSkin.DISNEY) {
+                item {
+                    DisneyHubRow(
+                        activeFilter = skinFilter,
+                        onSelect = { skinFilter = it },
+                        onRandom = {
+                            scope.launch {
+                                repository.getRandomUnplayedItem().onSuccess { pick ->
+                                    if (pick != null) onOpenDetail(pick.id)
+                                }
                             }
                         },
-                        onDetails = { onOpenDetail(item.id) },
+                    )
+                }
+            } else if (activeSkin == AppSkin.PRIME) {
+                item {
+                    PrimeCategoryPills(
+                        activeFilter = skinFilter,
+                        onSelect = { skinFilter = it },
+                        onRandom = {
+                            scope.launch {
+                                repository.getRandomUnplayedItem().onSuccess { pick ->
+                                    if (pick != null) onOpenDetail(pick.id)
+                                }
+                            }
+                        },
                     )
                 }
             }
 
             // Continue Watching rail
-            if (currentFeed.resumeItems.isNotEmpty()) {
+            val filteredResume = currentFeed.resumeItems.filter { matchesFilter(it) }
+            if (filteredResume.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Seguir viendo",
+                            text = if (activeSkin == AppSkin.PRIME) "Seguir viendo" else "Seguir viendo",
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -317,19 +379,20 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(currentFeed.resumeItems, key = { it.id }) { item ->
-                                ResumeCard(
-                                    item = item,
-                                    serverUrl = serverUrl,
-                                    onClick = {
-                                        if (item.type.equals("Episode", ignoreCase = true)) {
-                                            val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
-                                            onPlayItem(item.id, startMs)
-                                        } else {
-                                            onOpenDetail(item.id)
-                                        }
-                                    },
-                                )
+                            items(filteredResume, key = { it.id }) { item ->
+                                val onClickItem = {
+                                    if (item.type.equals("Episode", ignoreCase = true)) {
+                                        val startMs = UrlUtils.ticksToMs(item.userData?.playbackPositionTicks ?: 0L)
+                                        onPlayItem(item.id, startMs)
+                                    } else {
+                                        onOpenDetail(item.id)
+                                    }
+                                }
+                                if (activeSkin == AppSkin.PRIME) {
+                                    WideMediaCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
+                                } else {
+                                    ResumeCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
+                                }
                             }
                         }
                     }
@@ -337,7 +400,8 @@ fun HomeScreen(
             }
 
             // Next Up rail (next unwatched episode per series)
-            if (currentFeed.nextUpItems.isNotEmpty()) {
+            val filteredNextUp = currentFeed.nextUpItems.filter { matchesFilter(it) }
+            if (filteredNextUp.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -349,20 +413,20 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            items(currentFeed.nextUpItems, key = { "next_${it.id}" }) { item ->
-                                ResumeCard(
-                                    item = item,
-                                    serverUrl = serverUrl,
-                                    onClick = { onPlayItem(item.id, 0L) },
-                                )
+                            items(filteredNextUp, key = { "next_${it.id}" }) { item ->
+                                if (activeSkin == AppSkin.PRIME) {
+                                    WideMediaCard(item = item, serverUrl = serverUrl, onClick = { onPlayItem(item.id, 0L) })
+                                } else {
+                                    ResumeCard(item = item, serverUrl = serverUrl, onClick = { onPlayItem(item.id, 0L) })
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Top 10 horizontal rail with giant rank numbers
-            if (topTen.size >= 3) {
+            // Top 10 horizontal rail (Netflix signature)
+            if (activeSkin == AppSkin.NETFLIX && topTen.size >= 3) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
@@ -388,11 +452,12 @@ fun HomeScreen(
             }
 
             // Favorites horizontal rail
-            if (currentFeed.favoriteItems.isNotEmpty()) {
+            val filteredFavs = currentFeed.favoriteItems.filter { matchesFilter(it) }
+            if (filteredFavs.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Mis favoritos",
+                            text = if (activeSkin == AppSkin.DISNEY) "Mi lista" else "Mis favoritos",
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -400,25 +465,30 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(currentFeed.favoriteItems, key = { "fav_${it.id}" }) { item ->
-                                PosterCard(
-                                    item = item,
-                                    serverUrl = serverUrl,
-                                    onClick = { onOpenDetail(item.id) },
-                                    modifier = Modifier.width(114.dp),
-                                )
+                            items(filteredFavs, key = { "fav_${it.id}" }) { item ->
+                                if (activeSkin == AppSkin.PRIME) {
+                                    WideMediaCard(item = item, serverUrl = serverUrl, onClick = { onOpenDetail(item.id) })
+                                } else {
+                                    PosterCard(
+                                        item = item,
+                                        serverUrl = serverUrl,
+                                        onClick = { onOpenDetail(item.id) },
+                                        modifier = Modifier.width(114.dp),
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
 
-            // Recently added horizontal rail (classic Netflix row)
-            if (currentFeed.latestItems.isNotEmpty()) {
+            // Recently added horizontal rail (wide landscape in Prime, posters in Netflix/Disney+)
+            val filteredLatest = currentFeed.latestItems.filter { matchesFilter(it) }
+            if (filteredLatest.isNotEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "Añadido recientemente",
+                            text = if (activeSkin == AppSkin.DISNEY) "Recomendado para ti" else "Añadido recientemente",
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )
@@ -426,13 +496,17 @@ fun HomeScreen(
                             contentPadding = PaddingValues(horizontal = 16.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            items(currentFeed.latestItems, key = { "latest_${it.id}" }) { item ->
-                                PosterCard(
-                                    item = item,
-                                    serverUrl = serverUrl,
-                                    onClick = { onOpenDetail(item.id) },
-                                    modifier = Modifier.width(114.dp),
-                                )
+                            items(filteredLatest, key = { "latest_${it.id}" }) { item ->
+                                if (activeSkin == AppSkin.PRIME) {
+                                    WideMediaCard(item = item, serverUrl = serverUrl, onClick = { onOpenDetail(item.id) })
+                                } else {
+                                    PosterCard(
+                                        item = item,
+                                        serverUrl = serverUrl,
+                                        onClick = { onOpenDetail(item.id) },
+                                        modifier = Modifier.width(114.dp),
+                                    )
+                                }
                             }
                         }
                     }
