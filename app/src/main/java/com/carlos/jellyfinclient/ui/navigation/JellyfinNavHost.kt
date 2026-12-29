@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.draw.clip
@@ -63,8 +64,10 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.carlos.jellyfinclient.AppContainer
 import com.carlos.jellyfinclient.data.local.JellyfinSession
+import com.carlos.jellyfinclient.data.local.SavedAccount
 import com.carlos.jellyfinclient.ui.account.AccountScreen
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import com.carlos.jellyfinclient.ui.detail.DetailScreen
@@ -102,25 +105,40 @@ sealed interface SessionUiState {
     data class LoggedIn(val session: JellyfinSession) : SessionUiState
 }
 
+private data class BootState(
+    val loaded: Boolean = false,
+    val session: JellyfinSession? = null,
+    val savedAccounts: List<SavedAccount> = emptyList(),
+)
+
 @Composable
 fun JellyfinNavHost(container: AppContainer) {
-    val sessionState by container.repository.sessionFlow
-        .map<JellyfinSession?, SessionUiState> { s ->
-            if (s != null) SessionUiState.LoggedIn(s) else SessionUiState.LoggedOut
+    LaunchedEffect(Unit) {
+        container.repository.ensureActiveSessionSaved()
+    }
+
+    val bootState by remember(container.repository) {
+        combine(
+            container.repository.sessionFlow,
+            container.repository.savedAccountsFlow,
+        ) { session, accounts ->
+            BootState(loaded = true, session = session, savedAccounts = accounts)
         }
-        .collectAsState(initial = SessionUiState.Loading)
-    val savedAccounts by container.repository.savedAccountsFlow.collectAsState(initial = emptyList())
+    }.collectAsState(initial = BootState())
+
     val scope = rememberCoroutineScope()
     var showSplash by remember { mutableStateOf(true) }
     var profileSelected by remember { mutableStateOf(false) }
     var addingProfile by remember { mutableStateOf(false) }
 
+    val savedAccounts = bootState.savedAccounts
+    val activeSession = bootState.session
+
     val widgetResumeTarget by PipState.pendingResumeTarget.collectAsState()
-    LaunchedEffect(widgetResumeTarget, sessionState, savedAccounts) {
-        if (widgetResumeTarget != null && sessionState is SessionUiState.LoggedIn) {
-            val active = (sessionState as SessionUiState.LoggedIn).session
+    LaunchedEffect(widgetResumeTarget, bootState) {
+        if (widgetResumeTarget != null && bootState.loaded && activeSession != null) {
             val matching = savedAccounts.firstOrNull {
-                it.userId == active.userId && it.serverUrl.equals(active.serverUrl, ignoreCase = true)
+                it.userId == activeSession.userId && it.serverUrl.equals(activeSession.serverUrl, ignoreCase = true)
             }
             if (matching?.hasPin != true) {
                 profileSelected = true
@@ -129,10 +147,10 @@ fun JellyfinNavHost(container: AppContainer) {
     }
 
     val screenKey = when {
-        sessionState is SessionUiState.Loading -> "loading"
+        !bootState.loaded -> "loading"
         addingProfile -> "add_profile"
         savedAccounts.isNotEmpty() && !profileSelected -> "profiles"
-        sessionState is SessionUiState.LoggedIn -> "app"
+        activeSession != null -> "app"
         else -> "login"
     }
 
@@ -179,9 +197,11 @@ fun JellyfinNavHost(container: AppContainer) {
                     },
                     onDeleteProfile = { acc ->
                         scope.launch {
-                            val active = (sessionState as? SessionUiState.LoggedIn)?.session
                             container.repository.removeSavedAccount(acc)
-                            if (active != null && active.userId == acc.userId && active.serverUrl.equals(acc.serverUrl, ignoreCase = true)) {
+                            if (activeSession != null &&
+                                activeSession.userId == acc.userId &&
+                                activeSession.serverUrl.equals(acc.serverUrl, ignoreCase = true)
+                            ) {
                                 container.repository.logout()
                             }
                         }
@@ -192,12 +212,12 @@ fun JellyfinNavHost(container: AppContainer) {
                     onLoginSuccess = { profileSelected = true },
                 )
                 "app" -> {
-                    val active = (sessionState as? SessionUiState.LoggedIn)?.session
-                    if (active != null) {
+                    if (activeSession != null) {
                         AuthenticatedApp(
                             container = container,
-                            activeSession = active,
+                            activeSession = activeSession,
                             onSwitchProfile = { profileSelected = false },
+                            onAfterLogout = { profileSelected = false },
                         )
                     }
                 }
@@ -255,6 +275,7 @@ private fun AuthenticatedApp(
     container: AppContainer,
     activeSession: com.carlos.jellyfinclient.data.local.JellyfinSession,
     onSwitchProfile: () -> Unit,
+    onAfterLogout: () -> Unit,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -396,7 +417,12 @@ private fun AuthenticatedApp(
                 AccountScreen(
                     repository = container.repository,
                     session = activeSession,
-                    onLogout = { scope.launch { container.repository.logout() } },
+                    onLogout = {
+                        scope.launch {
+                            container.repository.logout()
+                            onAfterLogout()
+                        }
+                    },
                     onSwitchProfile = onSwitchProfile,
                 )
             }

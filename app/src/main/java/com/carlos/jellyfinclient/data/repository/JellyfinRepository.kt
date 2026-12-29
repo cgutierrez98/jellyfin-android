@@ -257,6 +257,10 @@ class JellyfinRepository(
         sessionStore.removeSavedAccount(account)
     }
 
+    suspend fun ensureActiveSessionSaved() {
+        sessionStore.ensureActiveSessionSaved()
+    }
+
     suspend fun setAccountPin(userId: String, serverUrl: String, pin: String?) {
         sessionStore.setAccountPin(userId = userId, serverUrl = serverUrl, pin = pin)
     }

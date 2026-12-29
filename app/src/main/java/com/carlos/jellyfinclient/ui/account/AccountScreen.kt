@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -55,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlos.jellyfinclient.BuildConfig
@@ -149,11 +151,18 @@ fun AccountScreen(
                     onClick = onSwitchProfile,
                     colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
-                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Cambiar perfil", color = Color.White, maxLines = 1)
+                    Text(
+                        text = "Cambiar perfil",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 if (activeSavedAccount != null) {
                     Button(
@@ -165,6 +174,7 @@ fun AccountScreen(
                             containerColor = if (activeSavedAccount.hasPin) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated
                         ),
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
@@ -175,9 +185,11 @@ fun AccountScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            if (activeSavedAccount.hasPin) "PIN activo" else "Poner PIN",
+                            text = if (activeSavedAccount.hasPin) "PIN activo" else "Poner PIN",
                             color = if (activeSavedAccount.hasPin) JellyfinColors.PrimaryLight else Color.White,
+                            fontSize = 13.sp,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }

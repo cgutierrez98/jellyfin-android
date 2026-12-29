@@ -185,6 +185,35 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    suspend fun ensureActiveSessionSaved() {
+        context.dataStore.edit { prefs ->
+            val serverUrl = prefs[Keys.SERVER_URL]
+            val token = prefs[Keys.ACCESS_TOKEN]?.let { SecureCrypto.decrypt(it) }
+            val userId = prefs[Keys.USER_ID]
+            val userName = prefs[Keys.USER_NAME].orEmpty()
+            val fallback = prefs[Keys.FALLBACK_SERVER_URL].orEmpty()
+            if (serverUrl.isNullOrBlank() || token.isNullOrBlank() || userId.isNullOrBlank()) return@edit
+
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val exists = currentList.any {
+                it.userId == userId && it.serverUrl.equals(serverUrl, ignoreCase = true)
+            }
+            if (!exists) {
+                val updated = currentList + SavedAccount(
+                    serverUrl = serverUrl,
+                    accessToken = token,
+                    userId = userId,
+                    userName = userName,
+                    fallbackServerUrl = fallback,
+                    avatarColorIndex = currentList.size,
+                )
+                prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
+            }
+        }
+    }
+
     suspend fun setAccountPin(userId: String, serverUrl: String, pin: String?) {
         context.dataStore.edit { prefs ->
             val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
