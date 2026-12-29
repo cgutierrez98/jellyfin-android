@@ -286,6 +286,24 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    suspend fun moveSavedAccount(account: SavedAccount, delta: Int) {
+        if (delta == 0) return
+        context.dataStore.edit { prefs ->
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
+            }.orEmpty().toMutableList()
+            val idx = currentList.indexOfFirst {
+                it.userId == account.userId && it.serverUrl.equals(account.serverUrl, ignoreCase = true)
+            }
+            val targetIdx = (idx + delta).coerceIn(0, (currentList.size - 1).coerceAtLeast(0))
+            if (idx >= 0 && idx != targetIdx) {
+                val moved = currentList.removeAt(idx)
+                currentList.add(targetIdx, moved)
+                prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(currentList))
+            }
+        }
+    }
+
     suspend fun updateServerUrl(newServerUrl: String, fallbackUrl: String? = null) {
         context.dataStore.edit { prefs ->
             prefs[Keys.SERVER_URL] = newServerUrl

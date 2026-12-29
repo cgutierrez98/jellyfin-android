@@ -241,6 +241,13 @@ fun HomeScreen(
     val topTen = currentFeed.latestItems.take(10)
     var showRemoteDialog by remember { mutableStateOf(false) }
     var quickActionItem by remember { mutableStateOf<BaseItemDto?>(null) }
+    var activeOtherSession by remember { mutableStateOf<com.carlos.jellyfinclient.data.api.SessionInfoDto?>(null) }
+
+    LaunchedEffect(Unit) {
+        repository.getActiveRemoteSessions().onSuccess { list ->
+            activeOtherSession = list.firstOrNull { it.nowPlayingItem?.id?.isNotBlank() == true }
+        }
+    }
 
     PullToRefreshBox(
         isRefreshing = refreshing,
@@ -320,6 +327,57 @@ fun HomeScreen(
                                 style = MaterialTheme.typography.labelMedium.copy(
                                     color = JellyfinColors.PrimaryLight,
                                     fontWeight = FontWeight.SemiBold,
+                                ),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pull-from-device banner when another device (e.g. Fire TV) is currently playing
+            activeOtherSession?.let { other ->
+                val np = other.nowPlayingItem
+                if (np != null && np.id.isNotBlank()) {
+                    item {
+                        val posMs = UrlUtils.ticksToMs(other.playState?.positionTicks ?: 0L)
+                        val totalSec = (posMs / 1000L).toInt()
+                        val minLabel = "%d:%02d".format(totalSec / 60, totalSec % 60)
+                        val device = other.deviceName.ifBlank { other.client.ifBlank { "otro dispositivo" } }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(JellyfinColors.PrimarySoft)
+                                .border(1.dp, JellyfinColors.Primary.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                .tvFocusable(shape = RoundedCornerShape(14.dp), onClick = {
+                                    onPlayItem(np.id, posMs)
+                                })
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(22.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Viéndose en $device",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = JellyfinColors.PrimaryLight,
+                                        fontWeight = FontWeight.Bold,
+                                    ),
+                                )
+                                Text(
+                                    text = "${np.name} • min. $minLabel",
+                                    style = MaterialTheme.typography.bodySmall.copy(color = Color.White),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = "Traer aquí",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
                                 ),
                             )
                         }

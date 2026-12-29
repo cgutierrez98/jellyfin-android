@@ -28,6 +28,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Fingerprint
@@ -110,6 +112,7 @@ fun ProfilePickerScreen(
     onAddProfile: () -> Unit,
     onSetPin: (SavedAccount, String?) -> Unit,
     onSetAvatarColor: (SavedAccount, Int) -> Unit = { _, _ -> },
+    onMoveProfile: (SavedAccount, Int) -> Unit = { _, _ -> },
     onDeleteProfile: (SavedAccount) -> Unit,
 ) {
     var manageMode by remember { mutableStateOf(false) }
@@ -460,6 +463,49 @@ fun ProfilePickerScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
+
+                if (accounts.size > 1) {
+                    val idx = accounts.indexOfFirst {
+                        it.userId == latestAccount.userId && it.serverUrl.equals(latestAccount.serverUrl, ignoreCase = true)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                    if (idx > 0) onMoveProfile(latestAccount, -1)
+                                })
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(JellyfinColors.SurfaceElevated),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = if (idx > 0) Color.White else JellyfinColors.Muted, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Subir", color = if (idx > 0) Color.White else JellyfinColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                    if (idx >= 0 && idx < accounts.size - 1) onMoveProfile(latestAccount, 1)
+                                })
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(JellyfinColors.SurfaceElevated),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(Icons.Rounded.ArrowDownward, contentDescription = null, tint = if (idx >= 0 && idx < accounts.size - 1) Color.White else JellyfinColors.Muted, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Bajar", color = if (idx >= 0 && idx < accounts.size - 1) Color.White else JellyfinColors.Muted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
 
                 DialogActionRow(
                     icon = Icons.Rounded.Pin,

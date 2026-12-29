@@ -156,6 +156,9 @@ fun TvNavHost(container: AppContainer) {
                     onSetAvatarColor = { acc, colorIdx ->
                         scope.launch { container.repository.setAccountAvatarColor(acc.userId, acc.serverUrl, colorIdx) }
                     },
+                    onMoveProfile = { acc, delta ->
+                        scope.launch { container.repository.moveSavedAccount(acc, delta) }
+                    },
                     onDeleteProfile = { acc ->
                         scope.launch {
                             container.repository.removeSavedAccount(acc)
@@ -223,6 +226,18 @@ private fun TvAuthenticatedApp(
             AppUpdateState.availableUpdate.value = found
         }
         container.repository.selectFastestServer()
+    }
+
+    var showWhatsNew by remember(context) {
+        mutableStateOf(com.carlos.jellyfinclient.ui.components.WhatsNewStore.shouldShow(context))
+    }
+    if (showWhatsNew) {
+        com.carlos.jellyfinclient.ui.components.WhatsNewDialog(
+            onDismiss = {
+                com.carlos.jellyfinclient.ui.components.WhatsNewStore.markSeen(context)
+                showWhatsNew = false
+            },
+        )
     }
 
     Row(

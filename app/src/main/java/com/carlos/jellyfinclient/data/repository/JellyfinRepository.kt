@@ -258,6 +258,10 @@ class JellyfinRepository(
         sessionStore.removeSavedAccount(account)
     }
 
+    suspend fun moveSavedAccount(account: SavedAccount, delta: Int) {
+        sessionStore.moveSavedAccount(account, delta)
+    }
+
     suspend fun ensureActiveSessionSaved() {
         sessionStore.ensureActiveSessionSaved()
     }

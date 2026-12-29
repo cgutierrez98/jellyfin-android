@@ -163,6 +163,12 @@ data class RemoteSubtitleInfoDto(
 )
 
 @Serializable
+data class SessionPlayStateDto(
+    @SerialName("PositionTicks") val positionTicks: Long? = null,
+    @SerialName("IsPaused") val isPaused: Boolean = false,
+)
+
+@Serializable
 data class SessionInfoDto(
     @SerialName("Id") val id: String = "",
     @SerialName("DeviceName") val deviceName: String = "",
@@ -171,4 +177,5 @@ data class SessionInfoDto(
     @SerialName("UserName") val userName: String = "",
     @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = false,
     @SerialName("NowPlayingItem") val nowPlayingItem: NowPlayingItemDto? = null,
+    @SerialName("PlayState") val playState: SessionPlayStateDto? = null,
 )
