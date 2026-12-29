@@ -174,7 +174,10 @@ fun DownloadsScreen(
                         status?.state == OfflineDownloadState.PENDING
                     val sizeText = offlineManager.formatSizeBytes(File(entry.filePath).length())
                     val statusLabel = when (status?.state) {
-                        OfflineDownloadState.DOWNLOADING -> "Descargando ${status.progressPercent}%"
+                        OfflineDownloadState.DOWNLOADING -> {
+                            val speed = if (status.speedMBps > 0.1) " • %.1f MB/s".format(status.speedMBps) else ""
+                            "Descargando ${status.progressPercent}%$speed"
+                        }
                         OfflineDownloadState.PENDING -> "En cola..."
                         OfflineDownloadState.FAILED -> "Error de descarga"
                         OfflineDownloadState.COMPLETED, null -> sizeText

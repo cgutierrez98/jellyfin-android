@@ -2,18 +2,31 @@ package com.carlos.jellyfinclient.data.local
 
 import android.app.DownloadManager
 import android.content.Context
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Environment
 import com.carlos.jellyfinclient.data.api.BaseItemDto
 import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.data.api.buildMediaBrowserAuthHeader
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class OfflineSubtitle(
@@ -52,6 +65,7 @@ enum class OfflineDownloadState { PENDING, DOWNLOADING, COMPLETED, FAILED }
 data class OfflineDownloadStatus(
     val state: OfflineDownloadState,
     val progressPercent: Int = 0,
+    val speedMBps: Double = 0.0,
 )
 
 class OfflineDownloadsManager(private val context: Context) {
@@ -60,6 +74,14 @@ class OfflineDownloadsManager(private val context: Context) {
         encodeDefaults = true
     }
     private val lock = Any()
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val liveStatuses = ConcurrentHashMap<String, OfflineDownloadStatus>()
+    private val fastHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(true)
+        .build()
     private val indexFile = File(context.filesDir, "offline_downloads.json")
     private val actionsFile = File(context.filesDir, "pending_actions.json")
     private val _downloads = MutableStateFlow<List<OfflineDownload>>(loadFromDisk())
@@ -114,6 +136,7 @@ class OfflineDownloadsManager(private val context: Context) {
     fun isDownloaded(itemId: String): Boolean = getLocalFileIfExists(itemId) != null
 
     fun getDownloadStatus(itemId: String): OfflineDownloadStatus? {
+        liveStatuses[itemId]?.let { return it }
         val entry = getEntry(itemId) ?: return null
         if (entry.downloadId >= 0L) {
             val status = runCatching {
@@ -168,8 +191,15 @@ class OfflineDownloadsManager(private val context: Context) {
             ?: context.filesDir
         if (!targetDir.exists()) targetDir.mkdirs()
         val destFile = File(targetDir, fileName)
-        if (destFile.exists()) {
-            runCatching { destFile.delete() }
+        val partFile = File(targetDir, "$fileName.part")
+        if (destFile.exists()) runCatching { destFile.delete() }
+
+        // Respect Wi-Fi only preference before launching fast OkHttp transfer
+        if (!session.allowMeteredDownloads) {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            if (cm.isActiveNetworkMetered) {
+                error("Descarga bloqueada: estás en datos móviles (solo Wi-Fi activado en Cuenta).")
+            }
         }
 
         val url = UrlUtils.buildDirectPlayUrl(
@@ -178,21 +208,8 @@ class OfflineDownloadsManager(private val context: Context) {
             accessToken = session.accessToken,
             mediaSourceId = mediaSource?.id ?: item.id,
         )
+        val authHeader = buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken)
 
-        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(item.name)
-            .setDescription("Descarga offline de CStream")
-            .addRequestHeader(
-                "Authorization",
-                buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken),
-            )
-            .addRequestHeader("X-Emby-Token", session.accessToken)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationUri(Uri.fromFile(destFile))
-            .setAllowedOverMetered(session.allowMeteredDownloads)
-
-        val downloadId = dm.enqueue(request)
         val subtitle = if (!item.seriesName.isNullOrBlank()) {
             val code = if (item.parentIndexNumber != null && item.indexNumber != null) {
                 "T${item.parentIndexNumber}:E${item.indexNumber} • "
@@ -208,8 +225,9 @@ class OfflineDownloadsManager(private val context: Context) {
             maxWidth = 320,
         )
 
-        // Download external subtitle tracks alongside the video when available
+        // Prepare external subtitle entries
         val offlineSubs = mutableListOf<OfflineSubtitle>()
+        val subTargets = mutableListOf<Pair<String, File>>()
         val sourceId = mediaSource?.id ?: item.id
         mediaSource?.mediaStreams
             ?.filter { it.type.equals("Subtitle", ignoreCase = true) && it.isExternal }
@@ -220,7 +238,6 @@ class OfflineDownloadsManager(private val context: Context) {
                     else -> "vtt"
                 }
                 val subFile = File(targetDir, "${safeTitle}_${item.id.take(8)}_sub${subStream.index}.$fmt")
-                if (subFile.exists()) runCatching { subFile.delete() }
                 val subUrl = UrlUtils.buildSubtitleUrl(
                     serverUrl = session.serverUrl,
                     itemId = item.id,
@@ -229,27 +246,15 @@ class OfflineDownloadsManager(private val context: Context) {
                     accessToken = session.accessToken,
                     format = fmt,
                 )
-                runCatching {
-                    val subReq = DownloadManager.Request(Uri.parse(subUrl))
-                        .setTitle("${item.name} (${subStream.language?.uppercase() ?: "Sub"})")
-                        .addRequestHeader(
-                            "Authorization",
-                            buildMediaBrowserAuthHeader(deviceId = session.deviceId, token = session.accessToken),
-                        )
-                        .addRequestHeader("X-Emby-Token", session.accessToken)
-                        .setNotificationVisibility(DownloadManager.Request.VISIBILITY_HIDDEN)
-                        .setDestinationUri(Uri.fromFile(subFile))
-                        .setAllowedOverMetered(session.allowMeteredDownloads)
-                    dm.enqueue(subReq)
-                    offlineSubs.add(
-                        OfflineSubtitle(
-                            language = subStream.language.orEmpty(),
-                            label = subStream.displayTitle ?: subStream.title ?: subStream.language?.uppercase() ?: "Sub ${subStream.index}",
-                            format = fmt,
-                            filePath = subFile.absolutePath,
-                        )
+                subTargets.add(subUrl to subFile)
+                offlineSubs.add(
+                    OfflineSubtitle(
+                        language = subStream.language.orEmpty(),
+                        label = subStream.displayTitle ?: subStream.title ?: subStream.language?.uppercase() ?: "Sub ${subStream.index}",
+                        format = fmt,
+                        filePath = subFile.absolutePath,
                     )
-                }
+                )
             }
 
         val entry = OfflineDownload(
@@ -261,10 +266,96 @@ class OfflineDownloadsManager(private val context: Context) {
             imageUrl = imageUrl,
             durationMs = UrlUtils.ticksToMs(item.runTimeTicks ?: 0L),
             subtitles = offlineSubs,
-            downloadId = downloadId,
+            downloadId = -1L,
         )
         val updated = (_downloads.value.filterNot { it.itemId == item.id } + entry)
         persist(updated)
+
+        // Cancel any previous job for this item
+        activeJobs.remove(item.id)?.cancel()
+        liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.PENDING, 0, 0.0)
+
+        val job = downloadScope.launch {
+            runCatching {
+                // Download external subtitles first (tiny files)
+                subTargets.forEach { (subUrl, subFile) ->
+                    runCatching {
+                        val subReq = Request.Builder()
+                            .url(subUrl)
+                            .header("Authorization", authHeader)
+                            .header("X-Emby-Token", session.accessToken)
+                            .build()
+                        fastHttpClient.newCall(subReq).execute().use { resp ->
+                            if (resp.isSuccessful) {
+                                resp.body?.byteStream()?.use { input ->
+                                    subFile.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // High-speed video stream with 256 KB buffer + 1 MB BufferedOutputStream + Range resume
+                val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                val reqBuilder = Request.Builder()
+                    .url(url)
+                    .header("Authorization", authHeader)
+                    .header("X-Emby-Token", session.accessToken)
+                if (existingBytes > 0L) {
+                    reqBuilder.header("Range", "bytes=$existingBytes-")
+                }
+
+                fastHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                    if (!response.isSuccessful) error("HTTP ${response.code}")
+                    val body = response.body ?: error("Respuesta vacía")
+                    val resumed = response.code == 206 && existingBytes > 0L
+                    val baseBytes = if (resumed) existingBytes else 0L
+                    val totalBytes = if (body.contentLength() > 0L) baseBytes + body.contentLength() else -1L
+
+                    var downloaded = baseBytes
+                    var windowBytes = 0L
+                    var lastTickMs = System.currentTimeMillis()
+                    var currentSpeed = 0.0
+
+                    BufferedOutputStream(FileOutputStream(partFile, resumed), 1024 * 1024).use { output ->
+                        body.byteStream().use { input ->
+                            val buffer = ByteArray(256 * 1024)
+                            while (isActive) {
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
+                                windowBytes += read
+
+                                val now = System.currentTimeMillis()
+                                val elapsedMs = now - lastTickMs
+                                if (elapsedMs >= 250L) {
+                                    currentSpeed = (windowBytes / (1024.0 * 1024.0)) / (elapsedMs / 1000.0)
+                                    windowBytes = 0L
+                                    lastTickMs = now
+                                    val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99) else 0
+                                    liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.DOWNLOADING, pct, currentSpeed)
+                                }
+                            }
+                        }
+                        output.flush()
+                    }
+                    if (!isActive) return@launch
+                    if (!partFile.renameTo(destFile)) {
+                        partFile.copyTo(destFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.COMPLETED, 100, 0.0)
+                    persist(_downloads.value)
+                }
+            }.onFailure {
+                if (isActive) {
+                    liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.FAILED, 0, 0.0)
+                }
+            }
+            activeJobs.remove(item.id)
+        }
+        activeJobs[item.id] = job
         entry
     }
 
@@ -335,10 +426,13 @@ class OfflineDownloadsManager(private val context: Context) {
     }
 
     fun deleteDownload(itemId: String) {
+        activeJobs.remove(itemId)?.cancel()
+        liveStatuses.remove(itemId)
         val current = _downloads.value
         val target = current.firstOrNull { it.itemId == itemId }
         if (target != null) {
             runCatching { File(target.filePath).delete() }
+            runCatching { File("${target.filePath}.part").delete() }
             target.subtitles.forEach { sub ->
                 runCatching { File(sub.filePath).delete() }
             }
