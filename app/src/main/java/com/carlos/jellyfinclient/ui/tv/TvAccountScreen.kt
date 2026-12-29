@@ -304,41 +304,45 @@ fun TvAccountScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tema / Skin", style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AppSkin.entries.forEach { skin ->
-                            val palette = SkinPalette.forSkin(skin)
-                            val selected = JellyfinColors.activeSkin == skin
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
-                                        scope.launch { repository.saveAppSkin(skin.id) }
-                                    })
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.background)
-                                    .border(
-                                        width = if (selected) 2.dp else 1.dp,
-                                        color = if (selected) palette.primary else JellyfinColors.Border,
-                                        shape = RoundedCornerShape(10.dp),
-                                    )
-                                    .padding(vertical = 8.dp, horizontal = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(18.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.primary),
-                                )
-                                Text(
-                                    text = skin.displayName,
-                                    color = Color.White,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                    ),
-                                    maxLines = 1,
-                                )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AppSkin.entries.chunked(2).forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { skin ->
+                                    val palette = SkinPalette.forSkin(skin)
+                                    val selected = JellyfinColors.activeSkin == skin
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                                scope.launch { repository.saveAppSkin(skin.id) }
+                                            })
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(palette.background)
+                                            .border(
+                                                width = if (selected) 2.dp else 1.dp,
+                                                color = if (selected) palette.primary else JellyfinColors.Border,
+                                                shape = RoundedCornerShape(10.dp),
+                                            )
+                                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(palette.primary),
+                                        )
+                                        Text(
+                                            text = skin.displayName,
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                            ),
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

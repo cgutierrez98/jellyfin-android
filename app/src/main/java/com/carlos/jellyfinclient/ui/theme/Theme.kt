@@ -16,6 +16,7 @@ enum class AppSkin(val id: String, val displayName: String, val description: Str
     NETFLIX("netflix", "Crimson", "Estilo oscuro clásico"),
     DISNEY("disney", "Disney+", "Azul noche profundo"),
     PRIME("prime", "Prime Video", "Pizarra y cian"),
+    APPLE_TV("apple_tv", "Apple TV+", "Minimalista y cristal"),
     ;
 
     companion object {
@@ -88,10 +89,27 @@ data class SkinPalette(
             star = Color(0xFFFF9900),
         )
 
+        val AppleTv = SkinPalette(
+            background = Color(0xFF0A0A0C),
+            surface = Color(0xFF16161A),
+            surfaceElevated = Color(0xFF242429),
+            glass = Color(0xCC18181D),
+            border = Color(0x28FFFFFF),
+            borderStrong = Color(0x45FFFFFF),
+            primary = Color(0xFF0A84FF),
+            primaryDark = Color(0xFF0060DF),
+            primarySoft = Color(0x2EFFFFFF),
+            primaryLight = Color(0xFFF5F5F7),
+            onSurfaceSecondary = Color(0xFFE5E5EA),
+            muted = Color(0xFF98989F),
+            star = Color(0xFFF5F5F7),
+        )
+
         fun forSkin(skin: AppSkin): SkinPalette = when (skin) {
             AppSkin.NETFLIX -> Netflix
             AppSkin.DISNEY -> Disney
             AppSkin.PRIME -> Prime
+            AppSkin.APPLE_TV -> AppleTv
         }
     }
 }

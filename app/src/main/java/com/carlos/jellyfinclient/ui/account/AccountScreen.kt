@@ -320,50 +320,54 @@ fun AccountScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text(text = "Tema / Skin de la app", style = MaterialTheme.typography.titleMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppSkin.entries.forEach { skin ->
-                    val palette = SkinPalette.forSkin(skin)
-                    val selected = JellyfinColors.activeSkin == skin
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .tvFocusable(shape = RoundedCornerShape(12.dp), onClick = {
-                                scope.launch { repository.saveAppSkin(skin.id) }
-                            })
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.background)
-                            .border(
-                                width = if (selected) 2.dp else 1.dp,
-                                color = if (selected) palette.primary else JellyfinColors.Border,
-                                shape = RoundedCornerShape(12.dp),
-                            )
-                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    Brush.linearGradient(listOf(palette.primaryLight, palette.primaryDark))
-                                ),
-                        )
-                        Text(
-                            text = skin.displayName,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                color = Color.White,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            ),
-                        )
-                        Text(
-                            text = if (selected) "Activa" else skin.description,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                color = if (selected) palette.primaryLight else palette.muted,
-                                fontSize = 10.sp,
-                            ),
-                            maxLines = 1,
-                        )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AppSkin.entries.chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        pair.forEach { skin ->
+                            val palette = SkinPalette.forSkin(skin)
+                            val selected = JellyfinColors.activeSkin == skin
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .tvFocusable(shape = RoundedCornerShape(12.dp), onClick = {
+                                        scope.launch { repository.saveAppSkin(skin.id) }
+                                    })
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(palette.background)
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) palette.primary else JellyfinColors.Border,
+                                        shape = RoundedCornerShape(12.dp),
+                                    )
+                                    .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(26.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.linearGradient(listOf(palette.primaryLight, palette.primaryDark))
+                                        ),
+                                )
+                                Text(
+                                    text = skin.displayName,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        color = Color.White,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    ),
+                                )
+                                Text(
+                                    text = if (selected) "Activa" else skin.description,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        color = if (selected) palette.primaryLight else palette.muted,
+                                        fontSize = 10.sp,
+                                    ),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
                     }
                 }
             }

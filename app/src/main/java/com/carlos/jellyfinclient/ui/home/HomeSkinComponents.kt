@@ -460,3 +460,102 @@ fun WideMediaCard(
         )
     }
 }
+
+/**
+ * Apple TV+ minimalist full-bleed hero with centered editorial typography
+ * and crisp frosted-white primary pill button.
+ */
+@Composable
+fun AppleTvHeroCard(
+    item: BaseItemDto,
+    serverUrl: String,
+    onPlay: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    val backdropUrl = if (item.backdropImageTags.isNotEmpty()) {
+        UrlUtils.buildBackdropImageUrl(serverUrl, item.id, item.backdropImageTags.first(), maxWidth = 1280)
+    } else {
+        UrlUtils.buildPrimaryImageUrl(serverUrl, item.id, item.imageTags["Primary"], maxWidth = 900)
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .aspectRatio(4f / 3.4f)
+            .clip(RoundedCornerShape(22.dp))
+            .border(0.75.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(22.dp))
+            .clickable { onDetails() },
+    ) {
+        AsyncImage(
+            model = rememberCrossfadeRequest(backdropUrl),
+            contentDescription = item.name,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.5f to Color(0xFF0A0A0C).copy(alpha = 0.28f),
+                        1.0f to Color(0xFF0A0A0C).copy(alpha = 0.94f),
+                    )
+                ),
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = item.genres.firstOrNull()?.uppercase() ?: "DESTACADO",
+                color = Color.White.copy(alpha = 0.72f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.6.sp,
+            )
+            Text(
+                text = item.name,
+                color = Color.White,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .height(40.dp)
+                        .tvFocusable(shape = RoundedCornerShape(50), onClick = onPlay)
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White)
+                        .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.Black, modifier = Modifier.size(19.dp))
+                    Text("Reproducir", color = Color.Black, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .tvFocusable(shape = CircleShape, onClick = onDetails)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.18f))
+                        .border(0.75.dp, Color.White.copy(alpha = 0.28f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Info, contentDescription = "Info", tint = Color.White, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}

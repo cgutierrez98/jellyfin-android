@@ -250,6 +250,7 @@ fun HomeScreen(
                     AppSkin.NETFLIX -> "Para ti"
                     AppSkin.DISNEY -> "CStream+"
                     AppSkin.PRIME -> "prime video"
+                    AppSkin.APPLE_TV -> "tv+"
                 }
                 Row(
                     modifier = Modifier
@@ -330,6 +331,12 @@ fun HomeScreen(
                             onPlay = onHeroPlay,
                             onDetails = { onOpenDetail(item.id) },
                         )
+                        AppSkin.APPLE_TV -> AppleTvHeroCard(
+                            item = item,
+                            serverUrl = serverUrl,
+                            onPlay = onHeroPlay,
+                            onDetails = { onOpenDetail(item.id) },
+                        )
                     }
                 }
             }
@@ -388,7 +395,7 @@ fun HomeScreen(
                                         onOpenDetail(item.id)
                                     }
                                 }
-                                if (activeSkin == AppSkin.PRIME) {
+                                if (activeSkin == AppSkin.PRIME || activeSkin == AppSkin.APPLE_TV) {
                                     WideMediaCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
                                 } else {
                                     ResumeCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
@@ -414,7 +421,7 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(filteredNextUp, key = { "next_${it.id}" }) { item ->
-                                if (activeSkin == AppSkin.PRIME) {
+                                if (activeSkin == AppSkin.PRIME || activeSkin == AppSkin.APPLE_TV) {
                                     WideMediaCard(item = item, serverUrl = serverUrl, onClick = { onPlayItem(item.id, 0L) })
                                 } else {
                                     ResumeCard(item = item, serverUrl = serverUrl, onClick = { onPlayItem(item.id, 0L) })
@@ -457,7 +464,11 @@ fun HomeScreen(
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = if (activeSkin == AppSkin.DISNEY) "Mi lista" else "Mis favoritos",
+                            text = when (activeSkin) {
+                                AppSkin.DISNEY -> "Mi lista"
+                                AppSkin.APPLE_TV -> "A continuación"
+                                else -> "Mis favoritos"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.padding(horizontal = 16.dp),
                         )

@@ -56,6 +56,10 @@ import com.carlos.jellyfinclient.ui.components.RatingBadge
 import com.carlos.jellyfinclient.ui.components.ResumeCard
 import com.carlos.jellyfinclient.ui.components.rememberCrossfadeRequest
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.home.DisneyHubRow
+import com.carlos.jellyfinclient.ui.home.PrimeCategoryPills
+import com.carlos.jellyfinclient.ui.home.WideMediaCard
+import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.launch
 
@@ -70,7 +74,16 @@ fun TvHomeScreen(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var initialLoadDone by remember { mutableStateOf(false) }
+    var skinFilter by remember { mutableStateOf("All") }
+    val activeSkin = JellyfinColors.activeSkin
     val scope = rememberCoroutineScope()
+
+    fun matchesFilter(item: BaseItemDto): Boolean = when (skinFilter) {
+        "Movie" -> item.type.equals("Movie", ignoreCase = true)
+        "Series" -> item.type.equals("Series", ignoreCase = true) || item.type.equals("Episode", ignoreCase = true)
+        "Favorite" -> item.userData?.isFavorite == true
+        else -> true
+    }
 
     fun load() {
         if (feed == null) loading = true
@@ -124,6 +137,40 @@ fun TvHomeScreen(
                     },
                     onDetails = { onOpenDetail(item.id) },
                 )
+            }
+        }
+
+        if (activeSkin == AppSkin.DISNEY) {
+            item {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    DisneyHubRow(
+                        activeFilter = skinFilter,
+                        onSelect = { skinFilter = it },
+                        onRandom = {
+                            scope.launch {
+                                repository.getRandomUnplayedItem().onSuccess { pick ->
+                                    if (pick != null) onOpenDetail(pick.id)
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+        } else if (activeSkin == AppSkin.PRIME) {
+            item {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    PrimeCategoryPills(
+                        activeFilter = skinFilter,
+                        onSelect = { skinFilter = it },
+                        onRandom = {
+                            scope.launch {
+                                repository.getRandomUnplayedItem().onSuccess { pick ->
+                                    if (pick != null) onOpenDetail(pick.id)
+                                }
+                            }
+                        },
+                    )
+                }
             }
         }
 
@@ -184,11 +231,12 @@ fun TvHomeScreen(
             }
         }
 
-        if (currentFeed.favoriteItems.isNotEmpty()) {
+        val filteredFavs = currentFeed.favoriteItems.filter { matchesFilter(it) }
+        if (filteredFavs.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Mis favoritos",
+                        text = if (activeSkin == AppSkin.DISNEY) "Mi lista" else "Mis favoritos",
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
                         modifier = Modifier.padding(horizontal = 36.dp),
                     )
@@ -196,24 +244,34 @@ fun TvHomeScreen(
                         contentPadding = PaddingValues(horizontal = 36.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        items(currentFeed.favoriteItems, key = { "tv_fav_${it.id}" }) { item ->
-                            PosterCard(
-                                item = item,
-                                serverUrl = serverUrl,
-                                onClick = { onOpenDetail(item.id) },
-                                modifier = Modifier.width(146.dp),
-                            )
+                        items(filteredFavs, key = { "tv_fav_${it.id}" }) { item ->
+                            if (activeSkin == AppSkin.PRIME || activeSkin == AppSkin.APPLE_TV) {
+                                WideMediaCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(260.dp),
+                                )
+                            } else {
+                                PosterCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(146.dp),
+                                )
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (currentFeed.latestItems.isNotEmpty()) {
+        val filteredLatest = currentFeed.latestItems.filter { matchesFilter(it) }
+        if (filteredLatest.isNotEmpty()) {
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Añadido recientemente",
+                        text = if (activeSkin == AppSkin.DISNEY) "Recomendado para ti" else "Añadido recientemente",
                         style = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp),
                         modifier = Modifier.padding(horizontal = 36.dp),
                     )
@@ -221,13 +279,22 @@ fun TvHomeScreen(
                         contentPadding = PaddingValues(horizontal = 36.dp),
                         horizontalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        items(currentFeed.latestItems, key = { "tv_latest_${it.id}" }) { item ->
-                            PosterCard(
-                                item = item,
-                                serverUrl = serverUrl,
-                                onClick = { onOpenDetail(item.id) },
-                                modifier = Modifier.width(146.dp),
-                            )
+                        items(filteredLatest, key = { "tv_latest_${it.id}" }) { item ->
+                            if (activeSkin == AppSkin.PRIME || activeSkin == AppSkin.APPLE_TV) {
+                                WideMediaCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(260.dp),
+                                )
+                            } else {
+                                PosterCard(
+                                    item = item,
+                                    serverUrl = serverUrl,
+                                    onClick = { onOpenDetail(item.id) },
+                                    modifier = Modifier.width(146.dp),
+                                )
+                            }
                         }
                     }
                 }
