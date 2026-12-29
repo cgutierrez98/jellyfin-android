@@ -1,5 +1,10 @@
 package com.carlos.jellyfinclient.ui.tv
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -66,6 +72,15 @@ fun TvSearchScreen(
     var searching by remember { mutableStateOf(false) }
     var focusedPreviewItem by remember { mutableStateOf<BaseItemDto?>(null) }
 
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) query = spoken
+        }
+    }
+
     LaunchedEffect(query, filterIndex) {
         if (query.trim().length < 2) {
             results = emptyList()
@@ -103,9 +118,20 @@ fun TvSearchScreen(
                 placeholder = { Text("Películas, series, episodios...", color = JellyfinColors.Muted) },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = JellyfinColors.PrimaryLight) },
                 trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = JellyfinColors.Muted)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = JellyfinColors.Muted)
+                            }
+                        }
+                        IconButton(onClick = {
+                            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el título que buscas")
+                            }
+                            runCatching { voiceLauncher.launch(intent) }
+                        }) {
+                            Icon(Icons.Rounded.Mic, contentDescription = "Buscar por voz", tint = JellyfinColors.PrimaryLight)
                         }
                     }
                 },

@@ -1,5 +1,10 @@
 package com.carlos.jellyfinclient.ui.search
 
+import android.app.Activity
+import android.content.Intent
+import android.speech.RecognizerIntent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -71,6 +77,28 @@ fun SearchScreen(
     var selectedFilterIndex by remember { mutableStateOf(0) }
     var results by remember { mutableStateOf<List<BaseItemDto>>(emptyList()) }
     var searching by remember { mutableStateOf(false) }
+    var voiceHint by remember { mutableStateOf<String?>(null) }
+
+    val voiceLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult(),
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            if (!spoken.isNullOrBlank()) {
+                query = spoken
+                voiceHint = null
+            }
+        }
+    }
+
+    fun startVoiceSearch() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, "Di el título que buscas")
+        }
+        runCatching { voiceLauncher.launch(intent) }
+            .onFailure { voiceHint = "Búsqueda por voz no disponible en este dispositivo" }
+    }
 
     LaunchedEffect(query, selectedFilterIndex) {
         if (query.trim().length < 2) {
@@ -102,9 +130,14 @@ fun SearchScreen(
                 Icon(Icons.Rounded.Search, contentDescription = null, tint = JellyfinColors.PrimaryLight)
             },
             trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { query = "" }) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = JellyfinColors.Muted)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Rounded.Close, contentDescription = "Limpiar", tint = JellyfinColors.Muted)
+                        }
+                    }
+                    IconButton(onClick = { startVoiceSearch() }) {
+                        Icon(Icons.Rounded.Mic, contentDescription = "Buscar por voz", tint = JellyfinColors.PrimaryLight)
                     }
                 }
             },
@@ -121,6 +154,10 @@ fun SearchScreen(
             ),
             modifier = Modifier.fillMaxWidth(),
         )
+        voiceHint?.let {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(text = it, style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Error))
+        }
         Spacer(modifier = Modifier.height(10.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(searchFilterOptions.size) { index ->

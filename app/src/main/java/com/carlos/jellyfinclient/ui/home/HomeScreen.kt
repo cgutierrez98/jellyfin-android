@@ -461,7 +461,12 @@ fun HomeScreen(
                                 if (activeSkin == AppSkin.PRIME || activeSkin == AppSkin.APPLE_TV) {
                                     WideMediaCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
                                 } else {
-                                    ResumeCard(item = item, serverUrl = serverUrl, onClick = onClickItem)
+                                    ResumeCard(
+                                        item = item,
+                                        serverUrl = serverUrl,
+                                        onClick = onClickItem,
+                                        onLongClick = { quickActionItem = item },
+                                    )
                                 }
                             }
                         }
@@ -601,6 +606,7 @@ fun HomeScreen(
             repository = repository,
             serverUrl = serverUrl,
             onOpenDetail = { onOpenDetail(target.id) },
+            onChanged = { load(isRefresh = false) },
             onDismiss = { quickActionItem = null },
         )
     }

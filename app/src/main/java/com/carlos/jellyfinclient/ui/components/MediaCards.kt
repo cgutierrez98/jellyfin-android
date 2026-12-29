@@ -267,6 +267,7 @@ fun ResumeCard(
     serverUrl: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val backdropItemId = item.parentBackdropItemId ?: item.seriesId ?: item.id
     val backdropTag = item.backdropImageTags.firstOrNull()
@@ -287,7 +288,7 @@ fun ResumeCard(
         modifier = modifier
             .width(220.dp)
             .height(126.dp)
-            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onClick)
+            .tvFocusable(shape = RoundedCornerShape(10.dp), onLongClick = onLongClick, onClick = onClick)
             .clip(RoundedCornerShape(10.dp))
             .background(JellyfinColors.Surface)
             .border(1.dp, JellyfinColors.Border, RoundedCornerShape(10.dp)),

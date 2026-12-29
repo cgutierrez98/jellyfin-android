@@ -18,6 +18,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +52,7 @@ fun ItemQuickActionsDialog(
     repository: JellyfinRepository,
     serverUrl: String,
     onOpenDetail: () -> Unit,
+    onChanged: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -104,11 +106,27 @@ fun ItemQuickActionsDialog(
                             .onSuccess {
                                 isPlayed = target
                                 feedback = if (target) "Marcado como visto" else "Marcado como no visto"
+                                onChanged()
                             }
                             .onFailure { feedback = "No se pudo actualizar" }
                     }
                 },
             )
+
+            if ((item.userData?.playbackPositionTicks ?: 0L) > 0L) {
+                QuickActionRow(
+                    icon = Icons.Rounded.RestartAlt,
+                    label = "Quitar de Seguir viendo (reiniciar)",
+                    tint = Color.White,
+                    onClick = {
+                        scope.launch {
+                            repository.reportPlaybackStopped(item.id, null, 0L)
+                            feedback = "Progreso reiniciado"
+                            onChanged()
+                        }
+                    },
+                )
+            }
 
             QuickActionRow(
                 icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
