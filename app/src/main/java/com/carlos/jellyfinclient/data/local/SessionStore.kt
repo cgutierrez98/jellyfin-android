@@ -61,6 +61,11 @@ class SessionStore(private val context: Context) {
         val PREFER_MPV = booleanPreferencesKey("prefer_mpv")
         val AUTO_DELETE_WATCHED_DOWNLOADS = booleanPreferencesKey("auto_delete_watched_downloads")
         val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
+        val APP_SKIN = stringPreferencesKey("app_skin")
+    }
+
+    val appSkinFlow: Flow<String> = context.dataStore.data.map { prefs ->
+        prefs[Keys.APP_SKIN] ?: "netflix"
     }
 
     private val accountsJson = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -203,16 +208,26 @@ class SessionStore(private val context: Context) {
         }
     }
 
+    suspend fun saveAppSkin(skinId: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.APP_SKIN] = skinId
+        }
+    }
+
     suspend fun clearSession() {
         context.dataStore.edit { prefs ->
             val deviceId = prefs[Keys.DEVICE_ID]
             val savedAccounts = prefs[Keys.SAVED_ACCOUNTS_JSON]
+            val appSkin = prefs[Keys.APP_SKIN]
             prefs.clear()
             if (!deviceId.isNullOrBlank()) {
                 prefs[Keys.DEVICE_ID] = deviceId
             }
             if (!savedAccounts.isNullOrBlank()) {
                 prefs[Keys.SAVED_ACCOUNTS_JSON] = savedAccounts
+            }
+            if (!appSkin.isNullOrBlank()) {
+                prefs[Keys.APP_SKIN] = appSkin
             }
         }
     }

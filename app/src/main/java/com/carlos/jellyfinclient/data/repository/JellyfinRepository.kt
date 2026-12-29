@@ -37,6 +37,7 @@ class JellyfinRepository(
 ) {
     val sessionFlow: Flow<JellyfinSession?> = sessionStore.sessionFlow
     val savedAccountsFlow: Flow<List<SavedAccount>> = sessionStore.savedAccountsFlow
+    val appSkinFlow: Flow<String> = sessionStore.appSkinFlow
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -350,6 +351,10 @@ class JellyfinRepository(
 
     suspend fun saveAutoDeleteWatchedDownloads(autoDelete: Boolean) {
         sessionStore.saveAutoDeleteWatchedDownloads(autoDelete)
+    }
+
+    suspend fun saveAppSkin(skinId: String) {
+        sessionStore.saveAppSkin(skinId)
     }
 
     /** Measures round-trip HTTP latency in milliseconds against /System/Info/Public. */

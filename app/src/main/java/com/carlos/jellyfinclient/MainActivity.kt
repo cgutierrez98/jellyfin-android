@@ -15,8 +15,11 @@ import android.util.Rational
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import com.carlos.jellyfinclient.ui.navigation.JellyfinNavHost
+import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinTheme
 import com.carlos.jellyfinclient.ui.tv.TvNavHost
 import com.carlos.jellyfinclient.ui.tv.isTvDevice
@@ -132,7 +135,8 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            JellyfinTheme {
+            val skinId by app.container.repository.appSkinFlow.collectAsState(initial = AppSkin.NETFLIX.id)
+            JellyfinTheme(skin = AppSkin.fromId(skinId)) {
                 if (isTv) {
                     TvNavHost(container = app.container)
                 } else {
