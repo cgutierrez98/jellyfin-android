@@ -160,6 +160,13 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations) {
+            com.carlos.jellyfinclient.ui.theme.AppIconManager.applyPendingIconIfNeeded(this)
+        }
+    }
+
     override fun onDestroy() {
         runCatching { unregisterReceiver(pipReceiver) }
         super.onDestroy()
