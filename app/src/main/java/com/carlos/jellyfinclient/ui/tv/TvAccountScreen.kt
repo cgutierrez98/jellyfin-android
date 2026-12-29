@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
@@ -45,11 +46,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.carlos.jellyfinclient.BuildConfig
 import com.carlos.jellyfinclient.data.local.JellyfinSession
+import com.carlos.jellyfinclient.data.local.PinHasher
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.profiles.PinEntryDialog
+import com.carlos.jellyfinclient.ui.profiles.SetPinDialog
 import com.carlos.jellyfinclient.ui.theme.AppIconManager
 import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
@@ -61,6 +65,7 @@ fun TvAccountScreen(
     repository: JellyfinRepository,
     session: JellyfinSession,
     onLogout: () -> Unit,
+    onSwitchProfile: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -214,25 +219,92 @@ fun TvAccountScreen(
                 }
 
                 val savedAccounts by repository.savedAccountsFlow.collectAsState(initial = emptyList())
-                if (savedAccounts.size > 1) {
-                    savedAccounts.filterNot {
-                        it.userId == session.userId && it.serverUrl.equals(session.serverUrl, ignoreCase = true)
-                    }.forEach { acc ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                                .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
-                                    scope.launch { repository.switchToSavedAccount(acc) }
-                                })
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(JellyfinColors.SurfaceElevated)
-                                .padding(horizontal = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Usar ${acc.userName}", color = Color.White, style = MaterialTheme.typography.bodySmall)
-                        }
+                val activeSavedAccount = savedAccounts.firstOrNull {
+                    it.userId == session.userId && it.serverUrl.equals(session.serverUrl, ignoreCase = true)
+                }
+                var showVerifyPin by remember { mutableStateOf(false) }
+                var showSetPin by remember { mutableStateOf(false) }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = onSwitchProfile)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(JellyfinColors.SurfaceElevated)
+                        .padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                    Text("Cambiar de perfil", color = Color.White, style = MaterialTheme.typography.bodySmall)
+                }
+
+                if (activeSavedAccount != null) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                            .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                                if (activeSavedAccount.hasPin) showVerifyPin = true
+                                else showSetPin = true
+                            })
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (activeSavedAccount.hasPin) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = if (activeSavedAccount.hasPin) JellyfinColors.PrimaryLight else Color.White,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = if (activeSavedAccount.hasPin) "PIN del perfil: activo (cambiar/quitar)" else "Configurar PIN del perfil",
+                            color = if (activeSavedAccount.hasPin) JellyfinColors.PrimaryLight else Color.White,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
                     }
+                }
+
+                if (showVerifyPin && activeSavedAccount != null) {
+                    PinEntryDialog(
+                        account = activeSavedAccount,
+                        title = "Introduce tu PIN actual",
+                        onDismiss = { showVerifyPin = false },
+                        onPinEntered = { entered ->
+                            val ok = PinHasher.verifyPin(entered, activeSavedAccount.pinHash, activeSavedAccount.pinSalt)
+                            if (ok) {
+                                showVerifyPin = false
+                                showSetPin = true
+                            }
+                            ok
+                        },
+                    )
+                }
+
+                if (showSetPin && activeSavedAccount != null) {
+                    SetPinDialog(
+                        accountName = activeSavedAccount.userName,
+                        hasExistingPin = activeSavedAccount.hasPin,
+                        onDismiss = { showSetPin = false },
+                        onSavePin = { newPin ->
+                            showSetPin = false
+                            scope.launch {
+                                repository.setAccountPin(activeSavedAccount.userId, activeSavedAccount.serverUrl, newPin)
+                            }
+                        },
+                        onRemovePin = if (activeSavedAccount.hasPin) {
+                            {
+                                showSetPin = false
+                                scope.launch {
+                                    repository.setAccountPin(activeSavedAccount.userId, activeSavedAccount.serverUrl, null)
+                                }
+                            }
+                        } else null,
+                    )
                 }
 
                 Row(

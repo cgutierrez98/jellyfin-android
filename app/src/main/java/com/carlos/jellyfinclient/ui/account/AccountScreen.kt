@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Audiotrack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -61,11 +62,14 @@ import com.carlos.jellyfinclient.JellyfinApp
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.OfflineDownloadState
 import com.carlos.jellyfinclient.data.local.OfflineDownloadStatus
+import com.carlos.jellyfinclient.data.local.PinHasher
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.data.update.AppUpdateState
 import com.carlos.jellyfinclient.data.update.AppUpdater
 import com.carlos.jellyfinclient.data.update.AvailableUpdate
 import com.carlos.jellyfinclient.ui.components.tvFocusable
+import com.carlos.jellyfinclient.ui.profiles.PinEntryDialog
+import com.carlos.jellyfinclient.ui.profiles.SetPinDialog
 import com.carlos.jellyfinclient.ui.theme.AppIconManager
 import com.carlos.jellyfinclient.ui.theme.AppSkin
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
@@ -79,6 +83,7 @@ fun AccountScreen(
     repository: JellyfinRepository,
     session: JellyfinSession,
     onLogout: () -> Unit,
+    onSwitchProfile: () -> Unit = {},
 ) {
     var fallbackUrl by remember(session.fallbackServerUrl) { mutableStateOf(session.fallbackServerUrl) }
     var statusMsg by remember { mutableStateOf<String?>(null) }
@@ -95,41 +100,128 @@ fun AccountScreen(
     ) {
         Text(text = "Cuenta", style = MaterialTheme.typography.headlineMedium)
 
-        // Profile header
-        Row(
+        // Profile header + Switch Profile & PIN lock controls
+        val savedAccountsForHeader by repository.savedAccountsFlow.collectAsState(initial = emptyList())
+        val activeSavedAccount = savedAccountsForHeader.firstOrNull {
+            it.userId == session.userId && it.serverUrl.equals(session.serverUrl, ignoreCase = true)
+        }
+        var showVerifyCurrentPin by remember { mutableStateOf(false) }
+        var showSetPinDialog by remember { mutableStateOf(false) }
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(JellyfinColors.Surface)
                 .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
                 .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(54.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(listOf(JellyfinColors.Primary, JellyfinColors.PrimaryDark))
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = session.userName.firstOrNull()?.uppercase() ?: "U",
-                    color = Color.White,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(54.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(listOf(JellyfinColors.Primary, JellyfinColors.PrimaryDark))
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = session.userName.firstOrNull()?.uppercase() ?: "U",
+                        color = Color.White,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = session.userName, style = MaterialTheme.typography.titleLarge)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = if (activeSavedAccount?.hasPin == true) "Sesión activa • Protegido con PIN" else "Sesión activa",
+                        style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success),
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column {
-                Text(text = session.userName, style = MaterialTheme.typography.titleLarge)
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = "Sesión activa",
-                    style = MaterialTheme.typography.bodySmall.copy(color = JellyfinColors.Success),
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = onSwitchProfile,
+                    colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Rounded.SwapHoriz, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Cambiar perfil", color = Color.White, maxLines = 1)
+                }
+                if (activeSavedAccount != null) {
+                    Button(
+                        onClick = {
+                            if (activeSavedAccount.hasPin) showVerifyCurrentPin = true
+                            else showSetPinDialog = true
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (activeSavedAccount.hasPin) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(
+                            Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = if (activeSavedAccount.hasPin) JellyfinColors.PrimaryLight else Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            if (activeSavedAccount.hasPin) "PIN activo" else "Poner PIN",
+                            color = if (activeSavedAccount.hasPin) JellyfinColors.PrimaryLight else Color.White,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
+        }
+
+        if (showVerifyCurrentPin && activeSavedAccount != null) {
+            PinEntryDialog(
+                account = activeSavedAccount,
+                title = "Introduce tu PIN actual",
+                onDismiss = { showVerifyCurrentPin = false },
+                onPinEntered = { entered ->
+                    val ok = PinHasher.verifyPin(entered, activeSavedAccount.pinHash, activeSavedAccount.pinSalt)
+                    if (ok) {
+                        showVerifyCurrentPin = false
+                        showSetPinDialog = true
+                    }
+                    ok
+                },
+            )
+        }
+
+        if (showSetPinDialog && activeSavedAccount != null) {
+            SetPinDialog(
+                accountName = activeSavedAccount.userName,
+                hasExistingPin = activeSavedAccount.hasPin,
+                onDismiss = { showSetPinDialog = false },
+                onSavePin = { newPin ->
+                    showSetPinDialog = false
+                    scope.launch {
+                        repository.setAccountPin(activeSavedAccount.userId, activeSavedAccount.serverUrl, newPin)
+                        statusMsg = "PIN del perfil actualizado"
+                    }
+                },
+                onRemovePin = if (activeSavedAccount.hasPin) {
+                    {
+                        showSetPinDialog = false
+                        scope.launch {
+                            repository.setAccountPin(activeSavedAccount.userId, activeSavedAccount.serverUrl, null)
+                            statusMsg = "PIN del perfil eliminado"
+                        }
+                    }
+                } else null,
+            )
         }
 
         // Connection details card + live LAN/Tailscale badge & latency ping
@@ -867,25 +959,36 @@ fun AccountScreen(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(if (isCurrent) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
-                            .clickable(enabled = !isCurrent) {
-                                scope.launch { repository.switchToSavedAccount(acc) }
-                            }
+                            .clickable(enabled = !isCurrent) { onSwitchProfile() }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = acc.userName,
-                                style = MaterialTheme.typography.bodyMedium.copy(
-                                    color = if (isCurrent) JellyfinColors.PrimaryLight else Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    text = acc.userName,
+                                    style = MaterialTheme.typography.bodyMedium.copy(
+                                        color = if (isCurrent) JellyfinColors.PrimaryLight else Color.White,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                )
+                                if (acc.hasPin) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = "Protegido con PIN",
+                                        tint = JellyfinColors.Muted,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                }
+                            }
                             Text(text = acc.serverUrl, style = MaterialTheme.typography.bodySmall)
                         }
                         if (isCurrent) {
                             Text("Activa", style = MaterialTheme.typography.labelSmall.copy(color = JellyfinColors.Success))
-                        } else {
+                        } else if (!acc.hasPin) {
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
                                 contentDescription = "Eliminar cuenta",

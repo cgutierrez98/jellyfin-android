@@ -36,7 +36,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,6 +60,7 @@ import kotlinx.coroutines.flow.map
 import com.carlos.jellyfinclient.ui.components.tvFocusable
 import com.carlos.jellyfinclient.ui.login.LoginScreen
 import com.carlos.jellyfinclient.ui.player.PlayerScreen
+import com.carlos.jellyfinclient.ui.profiles.ProfilePickerScreen
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.launch
 
@@ -81,6 +85,18 @@ fun TvNavHost(container: AppContainer) {
             else com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedOut
         }
         .collectAsState(initial = com.carlos.jellyfinclient.ui.navigation.SessionUiState.Loading)
+    val savedAccounts by container.repository.savedAccountsFlow.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var profileSelected by remember { mutableStateOf(false) }
+    var addingProfile by remember { mutableStateOf(false) }
+
+    val screenKey = when {
+        sessionState is com.carlos.jellyfinclient.ui.navigation.SessionUiState.Loading -> "loading"
+        addingProfile -> "add_profile"
+        savedAccounts.isNotEmpty() && !profileSelected -> "profiles"
+        sessionState is com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn -> "app"
+        else -> "login"
+    }
 
     Box(
         modifier = Modifier
@@ -88,22 +104,61 @@ fun TvNavHost(container: AppContainer) {
             .background(JellyfinColors.Background),
     ) {
         AnimatedContent(
-            targetState = sessionState,
+            targetState = screenKey,
             transitionSpec = { fadeIn(tween(240)) togetherWith fadeOut(tween(180)) },
             label = "tvSession",
-        ) { state ->
-            when (state) {
-                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.Loading -> Box(
+        ) { target ->
+            when (target) {
+                "loading" -> Box(
                     modifier = Modifier.fillMaxSize().background(JellyfinColors.Background),
                 )
-                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedOut -> LoginScreen(
+                "add_profile" -> LoginScreen(
                     repository = container.repository,
-                    onLoginSuccess = { /* sessionFlow updates automatically */ },
+                    onLoginSuccess = {
+                        addingProfile = false
+                        profileSelected = true
+                    },
+                    onCancel = if (savedAccounts.isNotEmpty()) {
+                        { addingProfile = false }
+                    } else null,
                 )
-                is com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn -> TvAuthenticatedApp(
-                    container = container,
-                    activeSession = state.session,
+                "profiles" -> ProfilePickerScreen(
+                    accounts = savedAccounts,
+                    isTv = true,
+                    onSelectAccount = { acc ->
+                        scope.launch {
+                            container.repository.switchToSavedAccount(acc)
+                            profileSelected = true
+                        }
+                    },
+                    onAddProfile = { addingProfile = true },
+                    onSetPin = { acc, pin ->
+                        scope.launch { container.repository.setAccountPin(acc.userId, acc.serverUrl, pin) }
+                    },
+                    onDeleteProfile = { acc ->
+                        scope.launch {
+                            val active = (sessionState as? com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn)?.session
+                            container.repository.removeSavedAccount(acc)
+                            if (active != null && active.userId == acc.userId && active.serverUrl.equals(acc.serverUrl, ignoreCase = true)) {
+                                container.repository.logout()
+                            }
+                        }
+                    },
                 )
+                "login" -> LoginScreen(
+                    repository = container.repository,
+                    onLoginSuccess = { profileSelected = true },
+                )
+                "app" -> {
+                    val active = (sessionState as? com.carlos.jellyfinclient.ui.navigation.SessionUiState.LoggedIn)?.session
+                    if (active != null) {
+                        TvAuthenticatedApp(
+                            container = container,
+                            activeSession = active,
+                            onSwitchProfile = { profileSelected = false },
+                        )
+                    }
+                }
             }
         }
     }
@@ -113,6 +168,7 @@ fun TvNavHost(container: AppContainer) {
 private fun TvAuthenticatedApp(
     container: AppContainer,
     activeSession: JellyfinSession,
+    onSwitchProfile: () -> Unit,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -248,6 +304,7 @@ private fun TvAuthenticatedApp(
                     repository = container.repository,
                     session = activeSession,
                     onLogout = { scope.launch { container.repository.logout() } },
+                    onSwitchProfile = onSwitchProfile,
                 )
             }
             composable(

@@ -14,7 +14,39 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.UUID
+
+object PinHasher {
+    private const val SALT_BYTES = 16
+
+    fun hashPin(pin: String): Pair<String, String> {
+        val salt = ByteArray(SALT_BYTES)
+        SecureRandom().nextBytes(salt)
+        val saltB64 = Base64.getEncoder().encodeToString(salt)
+        val hashB64 = computeHash(pin, salt)
+        return hashB64 to saltB64
+    }
+
+    fun verifyPin(pin: String, expectedHashB64: String, saltB64: String): Boolean {
+        if (pin.isBlank() || expectedHashB64.isBlank() || saltB64.isBlank()) return false
+        return runCatching {
+            val salt = Base64.getDecoder().decode(saltB64)
+            val actual = Base64.getDecoder().decode(computeHash(pin, salt))
+            val expected = Base64.getDecoder().decode(expectedHashB64)
+            MessageDigest.isEqual(actual, expected)
+        }.getOrDefault(false)
+    }
+
+    private fun computeHash(pin: String, salt: ByteArray): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(salt)
+        val hash = digest.digest(pin.toByteArray(Charsets.UTF_8))
+        return Base64.getEncoder().encodeToString(hash)
+    }
+}
 
 @Serializable
 data class SavedAccount(
@@ -23,7 +55,12 @@ data class SavedAccount(
     val userId: String,
     val userName: String,
     val fallbackServerUrl: String = "",
-)
+    val pinHash: String = "",
+    val pinSalt: String = "",
+    val avatarColorIndex: Int = 0,
+) {
+    val hasPin: Boolean get() = pinHash.isNotBlank() && pinSalt.isNotBlank()
+}
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "jellyfin_session")
 
@@ -124,16 +161,43 @@ class SessionStore(private val context: Context) {
             val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
                 runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
             }.orEmpty()
+            val existing = currentList.firstOrNull {
+                it.userId == session.userId && it.serverUrl.equals(session.serverUrl, ignoreCase = true)
+            }
             val entry = SavedAccount(
                 serverUrl = session.serverUrl,
                 accessToken = session.accessToken,
                 userId = session.userId,
                 userName = session.userName,
-                fallbackServerUrl = session.fallbackServerUrl,
+                fallbackServerUrl = session.fallbackServerUrl.ifBlank { existing?.fallbackServerUrl.orEmpty() },
+                pinHash = existing?.pinHash.orEmpty(),
+                pinSalt = existing?.pinSalt.orEmpty(),
+                avatarColorIndex = existing?.avatarColorIndex ?: currentList.size,
             )
-            val updated = currentList.filterNot {
-                it.userId == entry.userId && it.serverUrl.equals(entry.serverUrl, ignoreCase = true)
-            } + entry
+            val updated = if (existing != null) {
+                currentList.map {
+                    if (it.userId == entry.userId && it.serverUrl.equals(entry.serverUrl, ignoreCase = true)) entry else it
+                }
+            } else {
+                currentList + entry
+            }
+            prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
+        }
+    }
+
+    suspend fun setAccountPin(userId: String, serverUrl: String, pin: String?) {
+        context.dataStore.edit { prefs ->
+            val currentList = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let {
+                runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
+            }.orEmpty()
+            val (newHash, newSalt) = if (pin.isNullOrBlank()) "" to "" else PinHasher.hashPin(pin)
+            val updated = currentList.map { acc ->
+                if (acc.userId == userId && acc.serverUrl.equals(serverUrl, ignoreCase = true)) {
+                    acc.copy(pinHash = newHash, pinSalt = newSalt)
+                } else {
+                    acc
+                }
+            }
             prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
         }
     }

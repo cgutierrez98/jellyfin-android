@@ -64,6 +64,7 @@ import kotlinx.coroutines.launch
 fun LoginScreen(
     repository: JellyfinRepository,
     onLoginSuccess: () -> Unit,
+    onCancel: (() -> Unit)? = null,
 ) {
     var serverUrl by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
@@ -355,6 +356,14 @@ fun LoginScreen(
                         )
                     } else {
                         Text("Iniciar sesión", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+                if (onCancel != null) {
+                    androidx.compose.material3.TextButton(
+                        onClick = onCancel,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Volver a perfiles", color = JellyfinColors.Muted)
                     }
                 }
             }

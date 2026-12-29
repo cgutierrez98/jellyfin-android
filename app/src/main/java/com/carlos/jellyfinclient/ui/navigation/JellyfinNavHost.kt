@@ -76,6 +76,7 @@ import com.carlos.jellyfinclient.ui.login.LoginScreen
 import com.carlos.jellyfinclient.PipState
 import com.carlos.jellyfinclient.ui.person.PersonItemsScreen
 import com.carlos.jellyfinclient.ui.player.PlayerScreen
+import com.carlos.jellyfinclient.ui.profiles.ProfilePickerScreen
 import com.carlos.jellyfinclient.ui.search.SearchScreen
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.delay
@@ -108,7 +109,32 @@ fun JellyfinNavHost(container: AppContainer) {
             if (s != null) SessionUiState.LoggedIn(s) else SessionUiState.LoggedOut
         }
         .collectAsState(initial = SessionUiState.Loading)
+    val savedAccounts by container.repository.savedAccountsFlow.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
     var showSplash by remember { mutableStateOf(true) }
+    var profileSelected by remember { mutableStateOf(false) }
+    var addingProfile by remember { mutableStateOf(false) }
+
+    val widgetResumeTarget by PipState.pendingResumeTarget.collectAsState()
+    LaunchedEffect(widgetResumeTarget, sessionState, savedAccounts) {
+        if (widgetResumeTarget != null && sessionState is SessionUiState.LoggedIn) {
+            val active = (sessionState as SessionUiState.LoggedIn).session
+            val matching = savedAccounts.firstOrNull {
+                it.userId == active.userId && it.serverUrl.equals(active.serverUrl, ignoreCase = true)
+            }
+            if (matching?.hasPin != true) {
+                profileSelected = true
+            }
+        }
+    }
+
+    val screenKey = when {
+        sessionState is SessionUiState.Loading -> "loading"
+        addingProfile -> "add_profile"
+        savedAccounts.isNotEmpty() && !profileSelected -> "profiles"
+        sessionState is SessionUiState.LoggedIn -> "app"
+        else -> "login"
+    }
 
     Box(
         modifier = Modifier
@@ -116,26 +142,65 @@ fun JellyfinNavHost(container: AppContainer) {
             .background(JellyfinColors.Background),
     ) {
         AnimatedContent(
-            targetState = sessionState,
+            targetState = screenKey,
             transitionSpec = {
                 fadeIn(tween(280)) togetherWith fadeOut(tween(220))
             },
             label = "sessionTransition",
-        ) { state ->
-            when (state) {
-                is SessionUiState.Loading -> Box(
+        ) { target ->
+            when (target) {
+                "loading" -> Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(JellyfinColors.Background),
                 )
-                is SessionUiState.LoggedOut -> LoginScreen(
+                "add_profile" -> LoginScreen(
                     repository = container.repository,
-                    onLoginSuccess = { /* sessionFlow updates automatically */ },
+                    onLoginSuccess = {
+                        addingProfile = false
+                        profileSelected = true
+                    },
+                    onCancel = if (savedAccounts.isNotEmpty()) {
+                        { addingProfile = false }
+                    } else null,
                 )
-                is SessionUiState.LoggedIn -> AuthenticatedApp(
-                    container = container,
-                    activeSession = state.session,
+                "profiles" -> ProfilePickerScreen(
+                    accounts = savedAccounts,
+                    isTv = false,
+                    onSelectAccount = { acc ->
+                        scope.launch {
+                            container.repository.switchToSavedAccount(acc)
+                            profileSelected = true
+                        }
+                    },
+                    onAddProfile = { addingProfile = true },
+                    onSetPin = { acc, pin ->
+                        scope.launch { container.repository.setAccountPin(acc.userId, acc.serverUrl, pin) }
+                    },
+                    onDeleteProfile = { acc ->
+                        scope.launch {
+                            val active = (sessionState as? SessionUiState.LoggedIn)?.session
+                            container.repository.removeSavedAccount(acc)
+                            if (active != null && active.userId == acc.userId && active.serverUrl.equals(acc.serverUrl, ignoreCase = true)) {
+                                container.repository.logout()
+                            }
+                        }
+                    },
                 )
+                "login" -> LoginScreen(
+                    repository = container.repository,
+                    onLoginSuccess = { profileSelected = true },
+                )
+                "app" -> {
+                    val active = (sessionState as? SessionUiState.LoggedIn)?.session
+                    if (active != null) {
+                        AuthenticatedApp(
+                            container = container,
+                            activeSession = active,
+                            onSwitchProfile = { profileSelected = false },
+                        )
+                    }
+                }
             }
         }
 
@@ -189,6 +254,7 @@ private fun StartupSplash(onFinished: () -> Unit) {
 private fun AuthenticatedApp(
     container: AppContainer,
     activeSession: com.carlos.jellyfinclient.data.local.JellyfinSession,
+    onSwitchProfile: () -> Unit,
 ) {
     val navController = rememberNavController()
     val scope = rememberCoroutineScope()
@@ -331,6 +397,7 @@ private fun AuthenticatedApp(
                     repository = container.repository,
                     session = activeSession,
                     onLogout = { scope.launch { container.repository.logout() } },
+                    onSwitchProfile = onSwitchProfile,
                 )
             }
             composable(
