@@ -56,8 +56,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -636,7 +640,7 @@ fun PinEntryDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.76f))
-                .clickable(onClick = onDismiss),
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -646,7 +650,7 @@ fun PinEntryDialog(
                     .clip(RoundedCornerShape(24.dp))
                     .background(JellyfinColors.Surface)
                     .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(24.dp))
-                    .clickable(enabled = false) {}
+                    .pointerInput(Unit) { detectTapGestures { /* consume background tap */ } }
                     .padding(horizontal = 24.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -809,7 +813,7 @@ fun SetPinDialog(
             modifier = Modifier
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = 0.76f))
-                .clickable(onClick = onDismiss),
+                .pointerInput(Unit) { detectTapGestures { onDismiss() } },
             contentAlignment = Alignment.Center,
         ) {
             Column(
@@ -819,7 +823,7 @@ fun SetPinDialog(
                     .clip(RoundedCornerShape(24.dp))
                     .background(JellyfinColors.Surface)
                     .border(1.dp, JellyfinColors.BorderStrong, RoundedCornerShape(24.dp))
-                    .clickable(enabled = false) {}
+                    .pointerInput(Unit) { detectTapGestures { /* consume background tap */ } }
                     .padding(horizontal = 24.dp, vertical = 24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -922,6 +926,12 @@ private fun PinKeypad(
     onBackspace: () -> Unit,
     onCancel: () -> Unit,
 ) {
+    val firstKeyFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80)
+        runCatching { firstKeyFocus.requestFocus() }
+    }
+
     val rows = listOf(
         listOf("1", "2", "3"),
         listOf("4", "5", "6"),
@@ -934,7 +944,11 @@ private fun PinKeypad(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 row.forEach { d ->
-                    KeyButton(label = d, onClick = { onDigit(d) })
+                    KeyButton(
+                        label = d,
+                        modifier = if (d == "1") Modifier.focusRequester(firstKeyFocus) else Modifier,
+                        onClick = { onDigit(d) },
+                    )
                 }
             }
         }
@@ -980,10 +994,11 @@ private fun PinKeypad(
 @Composable
 private fun KeyButton(
     label: String,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(64.dp)
             .tvFocusable(shape = CircleShape, onClick = onClick)
             .clip(CircleShape)
