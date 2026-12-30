@@ -25,13 +25,18 @@ fun buildMediaBrowserAuthHeader(
 class AuthHeaderInterceptor(
     private val deviceIdProvider: () -> String,
     private val tokenProvider: () -> String?,
+    private val allowedHostProvider: (() -> String?)? = null,
 ) : Interceptor {
     override fun intercept(chain: Interceptor.Chain): Response {
+        val original = chain.request()
+        val allowedHost = allowedHostProvider?.invoke()
+        val shouldAttachToken = allowedHost.isNullOrBlank() ||
+            original.url.host.equals(allowedHost, ignoreCase = true)
         val headerValue = buildMediaBrowserAuthHeader(
             deviceId = deviceIdProvider(),
-            token = tokenProvider(),
+            token = if (shouldAttachToken) tokenProvider() else null,
         )
-        val request = chain.request().newBuilder()
+        val request = original.newBuilder()
             .header("Authorization", headerValue)
             .header("Accept", "application/json")
             .build()

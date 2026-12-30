@@ -52,6 +52,9 @@ object AppUpdater {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
+        .connectionSpecs(com.carlos.jellyfinclient.data.api.ConnectionSecurity.tlsOnlyConnectionSpecs)
+        .followSslRedirects(false)
+        .addInterceptor(com.carlos.jellyfinclient.data.api.CleartextGuardInterceptor())
         .build()
 
     fun isNewerVersion(remoteTag: String, currentVersion: String): Boolean {

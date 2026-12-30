@@ -130,14 +130,19 @@ class JellyfinRepository(
                 HttpLoggingInterceptor.Level.NONE
             }
         }
+        val allowedHost = runCatching { java.net.URI(normalized).host }.getOrNull()
         val okHttp = OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .writeTimeout(20, TimeUnit.SECONDS)
+            .connectionSpecs(com.carlos.jellyfinclient.data.api.ConnectionSecurity.secureConnectionSpecs)
+            .followSslRedirects(false)
+            .addInterceptor(com.carlos.jellyfinclient.data.api.CleartextGuardInterceptor())
             .addInterceptor(
                 AuthHeaderInterceptor(
                     deviceIdProvider = { deviceId },
                     tokenProvider = { token },
+                    allowedHostProvider = { allowedHost },
                 )
             )
             .addInterceptor(logging)
@@ -167,8 +172,7 @@ class JellyfinRepository(
     suspend fun currentSession(): JellyfinSession? = sessionStore.sessionFlow.first()
 
     suspend fun login(rawServerUrl: String, username: String, password: String): Result<JellyfinSession> = runCatching {
-        val serverUrl = UrlUtils.normalizeServerUrl(rawServerUrl)
-        require(serverUrl.isNotBlank()) { "Introduce la URL del servidor" }
+        val serverUrl = com.carlos.jellyfinclient.data.api.ConnectionSecurity.validateServerUrl(rawServerUrl).getOrThrow()
         require(username.isNotBlank()) { "Introduce tu usuario" }
 
         val deviceId = sessionStore.getOrCreateDeviceId()
@@ -600,6 +604,9 @@ class JellyfinRepository(
             val pingClient = OkHttpClient.Builder()
                 .connectTimeout(4, TimeUnit.SECONDS)
                 .readTimeout(4, TimeUnit.SECONDS)
+                .connectionSpecs(com.carlos.jellyfinclient.data.api.ConnectionSecurity.secureConnectionSpecs)
+                .followSslRedirects(false)
+                .addInterceptor(com.carlos.jellyfinclient.data.api.CleartextGuardInterceptor())
                 .build()
             val req = okhttp3.Request.Builder()
                 .url("$base/System/Info/Public")

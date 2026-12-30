@@ -74,6 +74,9 @@ class RemoteSessionClient(
         .connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS) // WebSocket stays open
         .pingInterval(25, TimeUnit.SECONDS)
+        .connectionSpecs(com.carlos.jellyfinclient.data.api.ConnectionSecurity.secureConnectionSpecs)
+        .followSslRedirects(false)
+        .addInterceptor(com.carlos.jellyfinclient.data.api.CleartextGuardInterceptor())
         .build()
 
     @Volatile
@@ -127,8 +130,12 @@ class RemoteSessionClient(
 
     private fun connect(session: JellyfinSession, attempt: Int = 0) {
         if (stopped) return
+        val socketUrl = buildSocketUrl(session)
+        if (!com.carlos.jellyfinclient.data.api.ConnectionSecurity.isAllowedUrl(socketUrl)) {
+            return
+        }
         val req = Request.Builder()
-            .url(buildSocketUrl(session))
+            .url(socketUrl)
             .build()
 
         webSocket = client.newWebSocket(req, object : WebSocketListener() {
