@@ -718,6 +718,109 @@ fun AccountScreen(
             TvRemoteDialog(repository = repository, onDismiss = { showRemoteDialog = false })
         }
 
+        // Connected devices / active Jellyfin sessions card
+        var devices by remember { mutableStateOf<List<com.carlos.jellyfinclient.data.api.SessionInfoDto>>(emptyList()) }
+        var devicesExpanded by remember { mutableStateOf(false) }
+        var devicesStatus by remember { mutableStateOf<String?>(null) }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(JellyfinColors.Surface)
+                .border(1.dp, JellyfinColors.Border, RoundedCornerShape(18.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        devicesExpanded = !devicesExpanded
+                        if (devicesExpanded) {
+                            devicesStatus = "Cargando..."
+                            scope.launch {
+                                repository.getAllSessions()
+                                    .onSuccess { list ->
+                                        devices = list
+                                        devicesStatus = if (list.isEmpty()) "Sin sesiones activas" else null
+                                    }
+                                    .onFailure { devicesStatus = "No se pudieron cargar los dispositivos" }
+                            }
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = "Dispositivos conectados", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        text = if (devicesExpanded) "Pulsa para ocultar" else "Ver Pixel, Fire TV y PC activos en Jellyfin",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    text = if (devicesExpanded) "Ocultar" else "Ver",
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        color = JellyfinColors.PrimaryLight,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                )
+            }
+            if (devicesExpanded) {
+                devicesStatus?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                devices.forEach { d ->
+                    val isSelf = d.deviceId == session.deviceId
+                    val title = listOfNotNull(
+                        d.deviceName.takeIf { it.isNotBlank() },
+                        d.client.takeIf { it.isNotBlank() },
+                    ).joinToString(" • ").ifBlank { d.deviceId }
+                    val lastSeen = d.lastActivityDate.take(16).replace("T", " ")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelf) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = title + if (isSelf) " (este)" else "",
+                                color = if (isSelf) JellyfinColors.PrimaryLight else Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 13.sp,
+                            )
+                            val sub = buildList {
+                                if (d.userName.isNotBlank()) add(d.userName)
+                                if (lastSeen.isNotBlank()) add(lastSeen)
+                                d.nowPlayingItem?.name?.takeIf { it.isNotBlank() }?.let { add("Viendo: $it") }
+                            }.joinToString(" • ")
+                            if (sub.isNotBlank()) Text(text = sub, style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (!isSelf && d.deviceId.isNotBlank()) {
+                            Icon(
+                                imageVector = Icons.Rounded.Delete,
+                                contentDescription = "Desconectar dispositivo",
+                                tint = JellyfinColors.Error,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .clickable {
+                                        scope.launch {
+                                            repository.revokeDevice(d.deviceId)
+                                                .onSuccess {
+                                                    devices = devices.filterNot { it.deviceId == d.deviceId }
+                                                    devicesStatus = "Dispositivo desconectado"
+                                                }
+                                                .onFailure { devicesStatus = "No se pudo desconectar (requiere admin)" }
+                                        }
+                                    },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Audio normalization toggle (libmpv dynaudnorm)
         Row(
             modifier = Modifier

@@ -460,6 +460,15 @@ class JellyfinRepository(
         }
     }
 
+    suspend fun getAllSessions(): Result<List<SessionInfoDto>> = withFallback { _, api ->
+        api.getSessions().filter { it.id.isNotBlank() }
+    }
+
+    suspend fun revokeDevice(deviceId: String): Result<Unit> = runCatching {
+        val (_, api) = requireSessionAndApi()
+        api.deleteDevice(deviceId)
+    }
+
     suspend fun playOnRemoteSession(
         sessionId: String,
         itemId: String,

@@ -430,6 +430,8 @@ fun ErrorState(
     message: String,
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    secondaryActionLabel: String? = null,
+    onSecondaryAction: (() -> Unit)? = null,
 ) {
     Column(
         modifier = modifier
@@ -455,6 +457,16 @@ fun ErrorState(
             shape = RoundedCornerShape(12.dp),
         ) {
             Text("Reintentar", fontWeight = FontWeight.SemiBold)
+        }
+        if (secondaryActionLabel != null && onSecondaryAction != null) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = onSecondaryAction,
+                colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Text(secondaryActionLabel, color = Color.White, fontWeight = FontWeight.SemiBold)
+            }
         }
     }
 }

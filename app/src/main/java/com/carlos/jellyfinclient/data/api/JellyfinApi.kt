@@ -131,6 +131,11 @@ interface JellyfinApi {
     @GET("Sessions")
     suspend fun getSessions(): List<SessionInfoDto>
 
+    @DELETE("Devices")
+    suspend fun deleteDevice(
+        @Query("id") deviceId: String,
+    )
+
     @POST("Sessions/{sessionId}/Playing")
     suspend fun playOnRemoteSession(
         @Path("sessionId") sessionId: String,

@@ -156,8 +156,21 @@ fun HomeScreen(
         val context = LocalContext.current
         val offlineManager = remember { (context.applicationContext as JellyfinApp).container.offlineDownloads }
         val downloads by offlineManager.downloadsFlow.collectAsState()
+        val sessionSnapshot by repository.sessionFlow.collectAsState(initial = null)
+        val hasTailscaleFallback = sessionSnapshot?.fallbackServerUrl?.isNotBlank() == true
+        val retryTailscale: () -> Unit = {
+            scope.launch {
+                repository.swapToFallbackServer()
+                load()
+            }
+        }
         if (downloads.isEmpty()) {
-            ErrorState(message = error.orEmpty(), onRetry = { load() })
+            ErrorState(
+                message = error.orEmpty(),
+                onRetry = { load() },
+                secondaryActionLabel = if (hasTailscaleFallback) "Reintentar por Tailscale / respaldo" else null,
+                onSecondaryAction = if (hasTailscaleFallback) retryTailscale else null,
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -174,12 +187,23 @@ fun HomeScreen(
                         style = MaterialTheme.typography.bodySmall,
                     )
                     Spacer(modifier = Modifier.height(10.dp))
-                    Button(
-                        onClick = { load() },
-                        colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.Primary),
-                        shape = RoundedCornerShape(10.dp),
-                    ) {
-                        Text("Reintentar conexión", fontWeight = FontWeight.SemiBold)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { load() },
+                            colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.Primary),
+                            shape = RoundedCornerShape(10.dp),
+                        ) {
+                            Text("Reintentar", fontWeight = FontWeight.SemiBold)
+                        }
+                        if (hasTailscaleFallback) {
+                            Button(
+                                onClick = retryTailscale,
+                                colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text("Probar Tailscale", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
                     Spacer(modifier = Modifier.height(18.dp))
                     Row(

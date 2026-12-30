@@ -23,8 +23,8 @@ android {
         applicationId = "com.carlos.jellyfinclient"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31
-        versionName = "2.1.1"
+        versionCode = 32
+        versionName = "2.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -112,6 +112,10 @@ dependencies {
 
     // WorkManager (periodic background check for new episodes)
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+
+    // Google Cast / Chromecast (safely guarded on Fire TV without Play Services)
+    implementation("androidx.mediarouter:mediarouter:1.7.0")
+    implementation("com.google.android.gms:play-services-cast-framework:21.5.0")
 
     // Networking & Serialization
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -784,6 +784,76 @@ fun DetailScreen(
                     castMessage?.let {
                         Text(it, color = JellyfinColors.Success, style = MaterialTheme.typography.bodySmall)
                     }
+                    // Native Google Cast / Chromecast (safely skipped on Fire TV without Play Services)
+                    val ctx = androidx.compose.ui.platform.LocalContext.current
+                    if (com.carlos.jellyfinclient.cast.GoogleCastHelper.isAvailable(ctx)) {
+                        val connectedName = com.carlos.jellyfinclient.cast.GoogleCastHelper.connectedDeviceName(ctx)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(JellyfinColors.SurfaceElevated)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Google Cast (Chromecast)", color = Color.White, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = connectedName?.let { "Conectado a $it" } ?: "Toca el icono para elegir TV",
+                                    color = if (connectedName != null) JellyfinColors.Success else JellyfinColors.Muted,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                            androidx.compose.ui.viewinterop.AndroidView(
+                                factory = { c ->
+                                    androidx.mediarouter.app.MediaRouteButton(c).apply {
+                                        runCatching {
+                                            com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(c, this)
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (connectedName != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(JellyfinColors.PrimarySoft)
+                                    .clickable {
+                                        scope.launch {
+                                            val session = repository.currentSession()
+                                            if (session != null) {
+                                                val startMs = UrlUtils.ticksToMs(detail.userData?.playbackPositionTicks ?: 0L)
+                                                val streamUrl = UrlUtils.buildDirectPlayUrl(
+                                                    serverUrl = session.serverUrl,
+                                                    itemId = detail.id,
+                                                    mediaSourceId = detail.mediaSources.firstOrNull()?.id ?: detail.id,
+                                                    accessToken = session.accessToken,
+                                                )
+                                                val imgUrl = UrlUtils.buildPrimaryImageUrl(session.serverUrl, detail.id, detail.imageTags["Primary"])
+                                                com.carlos.jellyfinclient.cast.GoogleCastHelper.loadMedia(
+                                                    context = ctx,
+                                                    title = detail.name,
+                                                    subtitle = detail.seriesName.orEmpty(),
+                                                    imageUrl = imgUrl,
+                                                    streamUrl = streamUrl,
+                                                    startPositionMs = startMs,
+                                                ).onSuccess { name -> castMessage = "Reproduciendo en $name" }
+                                                    .onFailure { err -> castMessage = err.localizedMessage ?: "Error en Cast" }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Rounded.Cast, contentDescription = null, tint = JellyfinColors.PrimaryLight, modifier = Modifier.size(18.dp))
+                                Text("Enviar a $connectedName", color = JellyfinColors.PrimaryLight, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
                     if (remoteSessions.isEmpty()) {
                         Text(
                             "No hay otros dispositivos Jellyfin activos ahora mismo (abre CStream en el Fire TV Stick primero).",

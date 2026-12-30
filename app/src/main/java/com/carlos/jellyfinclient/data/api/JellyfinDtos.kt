@@ -178,4 +178,5 @@ data class SessionInfoDto(
     @SerialName("SupportsRemoteControl") val supportsRemoteControl: Boolean = false,
     @SerialName("NowPlayingItem") val nowPlayingItem: NowPlayingItemDto? = null,
     @SerialName("PlayState") val playState: SessionPlayStateDto? = null,
+    @SerialName("LastActivityDate") val lastActivityDate: String = "",
 )
