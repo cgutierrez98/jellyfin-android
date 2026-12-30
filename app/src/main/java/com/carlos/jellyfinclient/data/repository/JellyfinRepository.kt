@@ -66,6 +66,56 @@ class JellyfinRepository(
     private var cachedDeviceId: String = "android-init"
 
     private val swapMutex = Mutex()
+    private val discoveryMutex = Mutex()
+
+    @Volatile
+    private var lastDiscoveryAttemptMs: Long = 0L
+
+    private fun isLanUrl(url: String): Boolean =
+        url.contains("://192.168.") ||
+            url.contains("://10.") ||
+            url.contains("://172.") ||
+            url.contains(".local", ignoreCase = true)
+
+    /**
+     * Broadcasts a Jellyfin UDP discovery probe on the LAN (port 7359) when a local IP
+     * stops responding (e.g. router DHCP reassigned the server IP).
+     */
+    suspend fun rediscoverLocalServer(failedUrl: String? = null, force: Boolean = false): String? {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastDiscoveryAttemptMs < 15_000L) return null
+        return discoveryMutex.withLock {
+            val recheckNow = System.currentTimeMillis()
+            if (!force && recheckNow - lastDiscoveryAttemptMs < 15_000L) return@withLock null
+            lastDiscoveryAttemptMs = recheckNow
+
+            val session = sessionStore.sessionFlow.first() ?: return@withLock null
+            val candidates = com.carlos.jellyfinclient.data.api.ServerDiscovery
+                .discoverLocalServers(timeoutMs = 2000)
+                .map { it.address }
+                .filter { it.isNotBlank() && !it.equals(failedUrl, ignoreCase = true) }
+
+            val newUrl = candidates.firstOrNull { candidate ->
+                pingServer(candidate).isSuccess
+            } ?: return@withLock null
+
+            swapMutex.withLock {
+                val latest = sessionStore.sessionFlow.first() ?: return@withLock
+                if (failedUrl == null || latest.serverUrl.equals(failedUrl, ignoreCase = true)) {
+                    cachedApi = null
+                    cachedBaseUrl = null
+                    cachedToken = null
+                    sessionStore.updateServerUrl(
+                        newServerUrl = newUrl,
+                        fallbackUrl = latest.fallbackServerUrl.takeIf { it.isNotBlank() && !it.equals(newUrl, ignoreCase = true) },
+                    )
+                } else if (isLanUrl(latest.fallbackServerUrl) || latest.fallbackServerUrl.isBlank()) {
+                    sessionStore.saveFallbackServerUrl(newUrl)
+                }
+            }
+            newUrl
+        }
+    }
 
     private fun createApi(serverUrl: String, deviceId: String, token: String?): JellyfinApi {
         val normalized = UrlUtils.normalizeServerUrl(serverUrl)
@@ -153,10 +203,25 @@ class JellyfinRepository(
             block(session, api)
         }
         if (first.isSuccess) return first
-        if (first.exceptionOrNull() is java.io.IOException && swapToFallbackServer(expectedCurrentUrl = attemptedUrl)) {
-            return runCatching {
-                val (session, api) = requireSessionAndApi()
-                block(session, api)
+        if (first.exceptionOrNull() is java.io.IOException) {
+            // 1. If the failing URL is a local LAN IP, re-scan LAN in case DHCP changed the server IP
+            if (attemptedUrl != null && isLanUrl(attemptedUrl!!)) {
+                val rediscovered = rediscoverLocalServer(failedUrl = attemptedUrl)
+                if (rediscovered != null) {
+                    val retried = runCatching {
+                        val (session, api) = requireSessionAndApi()
+                        block(session, api)
+                    }
+                    if (retried.isSuccess) return retried
+                }
+            }
+            // 2. Otherwise fall back to the configured secondary URL (e.g. Tailscale)
+            if (swapToFallbackServer(expectedCurrentUrl = attemptedUrl)) {
+                val second = runCatching {
+                    val (session, api) = requireSessionAndApi()
+                    block(session, api)
+                }
+                if (second.isSuccess) return second
             }
         }
         return first
@@ -496,6 +561,11 @@ class JellyfinRepository(
         val fallbackDeferred = async { pingServer(fallback).getOrNull() }
         val currentMs = currentDeferred.await()
         val fallbackMs = fallbackDeferred.await()
+
+        if (currentMs == null && isLanUrl(session.serverUrl)) {
+            val rediscovered = rediscoverLocalServer(failedUrl = session.serverUrl)
+            if (rediscovered != null) return@coroutineScope rediscovered
+        }
 
         val shouldSwap = fallbackMs != null && (currentMs == null || fallbackMs + 15L < currentMs)
         if (shouldSwap) {

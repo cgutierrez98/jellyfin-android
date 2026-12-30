@@ -285,22 +285,40 @@ fun AccountScreen(
                     ),
                     modifier = Modifier.weight(1f),
                 )
-                Button(
-                    onClick = {
-                        pinging = true
-                        pingStatus = "Probando..."
-                        scope.launch {
-                            repository.pingServer(session.serverUrl)
-                                .onSuccess { ms -> pingStatus = "OK • $networkLabel • ${ms} ms" }
-                                .onFailure { err -> pingStatus = "Error: ${err.localizedMessage ?: "sin respuesta"}" }
-                            pinging = false
-                        }
-                    },
-                    enabled = !pinging,
-                    colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
-                    shape = RoundedCornerShape(10.dp),
-                ) {
-                    Text(if (pinging) "..." else "Probar", color = Color.White)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = {
+                            pinging = true
+                            pingStatus = "Buscando IP local..."
+                            scope.launch {
+                                val found = repository.rediscoverLocalServer(force = true)
+                                pingStatus = if (found != null) "OK • Encontrada: $found" else "Error: no se detectó servidor en LAN"
+                                pinging = false
+                            }
+                        },
+                        enabled = !pinging,
+                        colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Buscar IP", color = Color.White)
+                    }
+                    Button(
+                        onClick = {
+                            pinging = true
+                            pingStatus = "Probando..."
+                            scope.launch {
+                                repository.pingServer(session.serverUrl)
+                                    .onSuccess { ms -> pingStatus = "OK • $networkLabel • ${ms} ms" }
+                                    .onFailure { err -> pingStatus = "Error: ${err.localizedMessage ?: "sin respuesta"}" }
+                                pinging = false
+                            }
+                        },
+                        enabled = !pinging,
+                        colors = ButtonDefaults.buttonColors(containerColor = JellyfinColors.SurfaceElevated),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text(if (pinging) "..." else "Probar", color = Color.White)
+                    }
                 }
             }
         }
