@@ -295,59 +295,77 @@ class OfflineDownloadsManager(private val context: Context) {
                     }
                 }
 
-                // High-speed video stream with 256 KB buffer + 1 MB BufferedOutputStream + Range resume
-                val existingBytes = if (partFile.exists()) partFile.length() else 0L
-                val reqBuilder = Request.Builder()
-                    .url(url)
-                    .header("Authorization", authHeader)
-                    .header("X-Emby-Token", session.accessToken)
-                if (existingBytes > 0L) {
-                    reqBuilder.header("Range", "bytes=$existingBytes-")
-                }
-
-                fastHttpClient.newCall(reqBuilder.build()).execute().use { response ->
-                    if (!response.isSuccessful) error("HTTP ${response.code}")
-                    val body = response.body ?: error("Respuesta vacía")
-                    val resumed = response.code == 206 && existingBytes > 0L
-                    val baseBytes = if (resumed) existingBytes else 0L
-                    val totalBytes = if (body.contentLength() > 0L) baseBytes + body.contentLength() else -1L
-
-                    var downloaded = baseBytes
-                    var windowBytes = 0L
-                    var lastTickMs = System.currentTimeMillis()
-                    var currentSpeed = 0.0
-
-                    BufferedOutputStream(FileOutputStream(partFile, resumed), 1024 * 1024).use { output ->
-                        body.byteStream().use { input ->
-                            val buffer = ByteArray(256 * 1024)
-                            while (isActive) {
-                                val read = input.read(buffer)
-                                if (read == -1) break
-                                output.write(buffer, 0, read)
-                                downloaded += read
-                                windowBytes += read
-
-                                val now = System.currentTimeMillis()
-                                val elapsedMs = now - lastTickMs
-                                if (elapsedMs >= 250L) {
-                                    currentSpeed = (windowBytes / (1024.0 * 1024.0)) / (elapsedMs / 1000.0)
-                                    windowBytes = 0L
-                                    lastTickMs = now
-                                    val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99) else 0
-                                    liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.DOWNLOADING, pct, currentSpeed)
-                                }
-                            }
+                // High-speed video stream with 256 KB buffer + 1 MB BufferedOutputStream + Range resume & auto-retry
+                var attempt = 0
+                val maxAttempts = 4
+                var completed = false
+                while (isActive && !completed && attempt < maxAttempts) {
+                    attempt++
+                    val attemptResult = runCatching {
+                        val existingBytes = if (partFile.exists()) partFile.length() else 0L
+                        val reqBuilder = Request.Builder()
+                            .url(url)
+                            .header("Authorization", authHeader)
+                            .header("X-Emby-Token", session.accessToken)
+                        if (existingBytes > 0L) {
+                            reqBuilder.header("Range", "bytes=$existingBytes-")
                         }
-                        output.flush()
+
+                        fastHttpClient.newCall(reqBuilder.build()).execute().use { response ->
+                            if (!response.isSuccessful) error("HTTP ${response.code}")
+                            val body = response.body ?: error("Respuesta vacía")
+                            val resumed = response.code == 206 && existingBytes > 0L
+                            val baseBytes = if (resumed) existingBytes else 0L
+                            val totalBytes = if (body.contentLength() > 0L) baseBytes + body.contentLength() else -1L
+
+                            var downloaded = baseBytes
+                            var windowBytes = 0L
+                            var lastTickMs = System.currentTimeMillis()
+                            var currentSpeed = 0.0
+
+                            BufferedOutputStream(FileOutputStream(partFile, resumed), 1024 * 1024).use { output ->
+                                body.byteStream().use { input ->
+                                    val buffer = ByteArray(256 * 1024)
+                                    while (isActive) {
+                                        val read = input.read(buffer)
+                                        if (read == -1) break
+                                        output.write(buffer, 0, read)
+                                        downloaded += read
+                                        windowBytes += read
+
+                                        val now = System.currentTimeMillis()
+                                        val elapsedMs = now - lastTickMs
+                                        if (elapsedMs >= 250L) {
+                                            currentSpeed = (windowBytes / (1024.0 * 1024.0)) / (elapsedMs / 1000.0)
+                                            windowBytes = 0L
+                                            lastTickMs = now
+                                            val pct = if (totalBytes > 0L) ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 99) else 0
+                                            liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.DOWNLOADING, pct, currentSpeed)
+                                        }
+                                    }
+                                }
+                                output.flush()
+                            }
+                            if (!isActive) return@use
+                            if (!partFile.renameTo(destFile)) {
+                                partFile.copyTo(destFile, overwrite = true)
+                                partFile.delete()
+                            }
+                            completed = true
+                        }
                     }
-                    if (!isActive) return@launch
-                    if (!partFile.renameTo(destFile)) {
-                        partFile.copyTo(destFile, overwrite = true)
-                        partFile.delete()
+                    if (!completed && isActive) {
+                        val err = attemptResult.exceptionOrNull()
+                        if (err is java.io.IOException && attempt < maxAttempts) {
+                            kotlinx.coroutines.delay(2_000L * attempt)
+                        } else if (err != null) {
+                            throw err
+                        }
                     }
-                    liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.COMPLETED, 100, 0.0)
-                    persist(_downloads.value)
                 }
+                if (!isActive || !completed) return@launch
+                liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.COMPLETED, 100, 0.0)
+                persist(_downloads.value)
             }.onFailure {
                 if (isActive) {
                     liveStatuses[item.id] = OfflineDownloadStatus(OfflineDownloadState.FAILED, 0, 0.0)
@@ -356,7 +374,23 @@ class OfflineDownloadsManager(private val context: Context) {
             activeJobs.remove(item.id)
         }
         activeJobs[item.id] = job
+        DownloadForegroundService.start(context)
         entry
+    }
+
+    data class ActiveDownloadSummary(
+        val count: Int,
+        val avgPercent: Int,
+        val totalSpeedMBps: Double,
+    )
+
+    fun activeSummary(): ActiveDownloadSummary? {
+        val activeIds = activeJobs.entries.filter { it.value.isActive }.map { it.key }
+        if (activeIds.isEmpty()) return null
+        val statuses = activeIds.mapNotNull { liveStatuses[it] }
+        val avgPct = if (statuses.isNotEmpty()) statuses.sumOf { it.progressPercent } / statuses.size else 0
+        val totalSpeed = statuses.sumOf { it.speedMBps }
+        return ActiveDownloadSummary(count = activeIds.size, avgPercent = avgPct, totalSpeedMBps = totalSpeed)
     }
 
     fun updatePlaybackProgress(itemId: String, positionMs: Long, durationMs: Long) {
