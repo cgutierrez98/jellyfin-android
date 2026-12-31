@@ -62,6 +62,69 @@ data class SavedAccount(
     val hasPin: Boolean get() = pinHash.isNotBlank() && pinSalt.isNotBlank()
 }
 
+object SavedAccountUpdater {
+    /**
+     * Replaces every occurrence of [oldUrl] (case-insensitive, ignoring trailing slashes)
+     * in [accounts] — in either `serverUrl` or `fallbackServerUrl` — with [newUrl].
+     * Preserves list order, PIN hashes/salts, tokens, and avatar colors, deduplicating
+     * safely if `(userId, newUrl)` already exists.
+     */
+    fun replaceServerUrl(
+        accounts: List<SavedAccount>,
+        oldUrl: String,
+        newUrl: String,
+    ): List<SavedAccount> {
+        val oldNorm = oldUrl.trim().trimEnd('/')
+        val newNorm = newUrl.trim().trimEnd('/')
+        if (oldNorm.isBlank() || newNorm.isBlank() || oldNorm.equals(newNorm, ignoreCase = true)) {
+            return accounts
+        }
+        val replaced = accounts.map { acc ->
+            val matchesPrimary = acc.serverUrl.trim().trimEnd('/').equals(oldNorm, ignoreCase = true)
+            val matchesFallback = acc.fallbackServerUrl.trim().trimEnd('/').equals(oldNorm, ignoreCase = true)
+            when {
+                matchesPrimary && matchesFallback -> acc.copy(serverUrl = newNorm, fallbackServerUrl = "")
+                matchesPrimary -> acc.copy(
+                    serverUrl = newNorm,
+                    fallbackServerUrl = if (acc.fallbackServerUrl.trim().trimEnd('/').equals(newNorm, ignoreCase = true)) "" else acc.fallbackServerUrl,
+                )
+                matchesFallback -> acc.copy(
+                    fallbackServerUrl = if (acc.serverUrl.trim().trimEnd('/').equals(newNorm, ignoreCase = true)) "" else newNorm,
+                )
+                else -> acc
+            }
+        }
+        val result = mutableListOf<SavedAccount>()
+        for (acc in replaced) {
+            val dupIdx = result.indexOfFirst {
+                it.userId == acc.userId &&
+                    it.serverUrl.trim().trimEnd('/').equals(acc.serverUrl.trim().trimEnd('/'), ignoreCase = true)
+            }
+            if (dupIdx < 0) {
+                result.add(acc)
+            } else {
+                val existing = result[dupIdx]
+                result[dupIdx] = existing.copy(
+                    accessToken = existing.accessToken.ifBlank { acc.accessToken },
+                    fallbackServerUrl = existing.fallbackServerUrl.ifBlank { acc.fallbackServerUrl },
+                    pinHash = existing.pinHash.ifBlank { acc.pinHash },
+                    pinSalt = existing.pinSalt.ifBlank { acc.pinSalt },
+                )
+            }
+        }
+        return result
+    }
+
+    /** Returns true if [account] already refers to [userId] on [serverUrl] (primary or fallback). */
+    fun matchesSession(account: SavedAccount, userId: String, serverUrl: String): Boolean {
+        if (account.userId != userId) return false
+        val norm = serverUrl.trim().trimEnd('/')
+        return account.serverUrl.trim().trimEnd('/').equals(norm, ignoreCase = true) ||
+            (account.fallbackServerUrl.isNotBlank() &&
+                account.fallbackServerUrl.trim().trimEnd('/').equals(norm, ignoreCase = true))
+    }
+}
+
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "jellyfin_session")
 
 data class JellyfinSession(
@@ -207,7 +270,7 @@ class SessionStore(private val context: Context) {
                 runCatching { accountsJson.decodeFromString<List<SavedAccount>>(SecureCrypto.decrypt(it)) }.getOrDefault(emptyList())
             }.orEmpty()
             val exists = currentList.any {
-                it.userId == userId && it.serverUrl.equals(serverUrl, ignoreCase = true)
+                SavedAccountUpdater.matchesSession(it, userId, serverUrl)
             }
             if (!exists) {
                 val updated = currentList + SavedAccount(
@@ -304,11 +367,39 @@ class SessionStore(private val context: Context) {
         }
     }
 
-    suspend fun updateServerUrl(newServerUrl: String, fallbackUrl: String? = null) {
+    suspend fun updateServerUrl(
+        newServerUrl: String,
+        fallbackUrl: String? = null,
+        replaceUrl: String? = null,
+    ) {
         context.dataStore.edit { prefs ->
+            val oldUrl = replaceUrl ?: prefs[Keys.SERVER_URL]
             prefs[Keys.SERVER_URL] = newServerUrl
             if (fallbackUrl != null) {
                 prefs[Keys.FALLBACK_SERVER_URL] = fallbackUrl
+            }
+            if (!replaceUrl.isNullOrBlank() && !oldUrl.isNullOrBlank()) {
+                val raw = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let { SecureCrypto.decrypt(it) }.orEmpty()
+                if (raw.isNotBlank()) {
+                    val currentList = runCatching { accountsJson.decodeFromString<List<SavedAccount>>(raw) }.getOrDefault(emptyList())
+                    val updated = SavedAccountUpdater.replaceServerUrl(currentList, oldUrl, newServerUrl)
+                    if (updated != currentList) {
+                        prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun replaceSavedAccountServerUrl(oldUrl: String, newUrl: String) {
+        if (oldUrl.isBlank() || newUrl.isBlank()) return
+        context.dataStore.edit { prefs ->
+            val raw = prefs[Keys.SAVED_ACCOUNTS_JSON]?.let { SecureCrypto.decrypt(it) }.orEmpty()
+            if (raw.isBlank()) return@edit
+            val currentList = runCatching { accountsJson.decodeFromString<List<SavedAccount>>(raw) }.getOrDefault(emptyList())
+            val updated = SavedAccountUpdater.replaceServerUrl(currentList, oldUrl, newUrl)
+            if (updated != currentList) {
+                prefs[Keys.SAVED_ACCOUNTS_JSON] = SecureCrypto.encrypt(accountsJson.encodeToString(updated))
             }
         }
     }

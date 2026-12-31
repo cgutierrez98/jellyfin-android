@@ -102,15 +102,21 @@ class JellyfinRepository(
             swapMutex.withLock {
                 val latest = sessionStore.sessionFlow.first() ?: return@withLock
                 if (failedUrl == null || latest.serverUrl.equals(failedUrl, ignoreCase = true)) {
+                    val oldUrl = failedUrl ?: latest.serverUrl
                     cachedApi = null
                     cachedBaseUrl = null
                     cachedToken = null
                     sessionStore.updateServerUrl(
                         newServerUrl = newUrl,
                         fallbackUrl = latest.fallbackServerUrl.takeIf { it.isNotBlank() && !it.equals(newUrl, ignoreCase = true) },
+                        replaceUrl = oldUrl,
                     )
                 } else if (isLanUrl(latest.fallbackServerUrl) || latest.fallbackServerUrl.isBlank()) {
+                    val oldFallback = latest.fallbackServerUrl
                     sessionStore.saveFallbackServerUrl(newUrl)
+                    if (oldFallback.isNotBlank()) {
+                        sessionStore.replaceSavedAccountServerUrl(oldFallback, newUrl)
+                    }
                 }
             }
             newUrl
