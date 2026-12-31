@@ -508,8 +508,8 @@ fun PlayerScreen(
     }
 
     fun switchToEpisode(target: BaseItemDto) {
-        val stopPos = exoPlayer.currentPosition.coerceAtLeast(0L)
-        val totalDur = exoPlayer.duration.coerceAtLeast(0L)
+        val stopPos = if (useMpv) positionMs.coerceAtLeast(0L) else exoPlayer.currentPosition.coerceAtLeast(0L)
+        val totalDur = if (useMpv) durationMs.coerceAtLeast(0L) else exoPlayer.duration.coerceAtLeast(0L)
         val prevId = activeItemId
         val prevSourceId = mediaSourceId
         showNextOverlay = false
@@ -519,6 +519,7 @@ fun PlayerScreen(
         useDirectPlay = !session.preferHls
         mediaSourceId = null
         externalSubtitles = emptyList()
+        mediaSegments = emptyList()
         previousEpisode = null
         nextEpisode = null
         activeStartMs = 0L
@@ -797,12 +798,16 @@ fun PlayerScreen(
         val localFile = offlineDownloads.getLocalFileIfExists(activeItemId)
         val offlineEntry = offlineDownloads.getEntry(activeItemId)
         val isLocal = localFile != null
-        val mpvUrl = localFile?.absolutePath ?: UrlUtils.buildDirectPlayUrl(
-            serverUrl = session.serverUrl,
-            itemId = activeItemId,
-            accessToken = session.accessToken,
-            mediaSourceId = mediaSourceId,
-        )
+        val mpvUrl = localFile?.absolutePath ?: if (mediaSourceId != null) {
+            UrlUtils.buildDirectPlayUrl(
+                serverUrl = session.serverUrl,
+                itemId = activeItemId,
+                accessToken = session.accessToken,
+                mediaSourceId = mediaSourceId,
+            )
+        } else {
+            ""
+        }
         val mpvSubs = if (isLocal) {
             offlineEntry?.subtitles
                 ?.filter { java.io.File(it.filePath).exists() && java.io.File(it.filePath).length() > 0L }
@@ -844,10 +849,7 @@ fun PlayerScreen(
             seasonEpisodes = seasonEpisodesList,
             activeItemId = activeItemId,
             onSelectEpisode = { ep ->
-                activeItemId = ep.id
-                activeStartMs = UrlUtils.ticksToMs(ep.userData?.playbackPositionTicks ?: 0L)
-                positionMs = activeStartMs
-                showNextOverlay = false
+                switchToEpisode(ep)
             },
             onPlaybackStarted = { startPos ->
                 if (!isLocal) {

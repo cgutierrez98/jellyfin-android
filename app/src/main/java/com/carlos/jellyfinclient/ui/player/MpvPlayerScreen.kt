@@ -161,6 +161,8 @@ fun MpvPlayerOverlay(
     var showNextOverlay by remember { mutableStateOf(false) }
     var nextCountdown by remember { mutableIntStateOf(5) }
     var completionReported by remember(url) { mutableStateOf(false) }
+    var eofHandled by remember(url) { mutableStateOf(false) }
+    var hasSeenNotEof by remember(url) { mutableStateOf(false) }
     var sleepRemainingSec by remember { mutableLongStateOf(0L) }
     var sleepStopAtEnd by remember { mutableStateOf(false) }
     var showSleepDialog by remember { mutableStateOf(false) }
@@ -265,7 +267,20 @@ fun MpvPlayerOverlay(
     LaunchedEffect(mpv, surfaceAttached, url) {
         if (mpv != null && surfaceAttached) {
             completionReported = false
+            eofHandled = false
+            hasSeenNotEof = false
             showNextOverlay = false
+            isBuffering = true
+            errorMsg = null
+            positionSec = (startPositionMs / 1000.0).coerceAtLeast(0.0)
+            durationSec = 0.0
+            audioTracks = emptyList()
+            subTracks = emptyList()
+            subDelaySec = 0.0
+            if (url.isBlank()) {
+                runCatching { mpv.command(arrayOf("stop")) }
+                return@LaunchedEffect
+            }
             runCatching {
                 if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
                     mpv.setOptionString("http-header-fields", "X-Emby-Token: $token")
@@ -357,6 +372,9 @@ fun MpvPlayerOverlay(
                 val paused = mpv.getPropertyBoolean("pause") ?: false
                 val buffering = mpv.getPropertyBoolean("paused-for-cache") ?: false
                 val eof = mpv.getPropertyBoolean("eof-reached") ?: false
+                if (!eof) {
+                    hasSeenNotEof = true
+                }
                 if (!isSeeking && pos != null) positionSec = pos.coerceAtLeast(0.0)
                 if (dur != null && dur > 0.0) durationSec = dur
                 isPaused = paused
@@ -369,15 +387,20 @@ fun MpvPlayerOverlay(
                 if (tick % 20 == 0 && dur != null && dur > 0.0) {
                     onProgressReport(posMs, durMs, paused)
                 }
-                if ((eof || (durMs > 0L && posMs >= (durMs * 0.96).toLong())) && !completionReported && durMs > 0L) {
-                    completionReported = true
-                    onPlaybackCompleted()
-                    if (eof && sleepStopAtEnd) {
-                        sleepStopAtEnd = false
-                    } else if (eof && nextEpisode != null) {
-                        nextCountdown = 5
-                        showNextOverlay = true
-                        showControls = false
+                if (hasSeenNotEof && durMs > 0L) {
+                    if ((eof || posMs >= (durMs * 0.96).toLong()) && !completionReported) {
+                        completionReported = true
+                        onPlaybackCompleted()
+                    }
+                    if (eof && !eofHandled) {
+                        eofHandled = true
+                        if (sleepStopAtEnd) {
+                            sleepStopAtEnd = false
+                        } else if (nextEpisode != null) {
+                            nextCountdown = 5
+                            showNextOverlay = true
+                            showControls = false
+                        }
                     }
                 }
             }
