@@ -807,10 +807,18 @@ fun DetailScreen(
                             }
                             androidx.compose.ui.viewinterop.AndroidView(
                                 factory = { c ->
-                                    androidx.mediarouter.app.MediaRouteButton(c).apply {
-                                        runCatching {
-                                            com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(c, this)
+                                    val themedCtx = android.view.ContextThemeWrapper(
+                                        c,
+                                        androidx.appcompat.R.style.Theme_AppCompat_NoActionBar,
+                                    )
+                                    runCatching {
+                                        androidx.mediarouter.app.MediaRouteButton(themedCtx).apply {
+                                            runCatching {
+                                                com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(themedCtx, this)
+                                            }
                                         }
+                                    }.getOrElse {
+                                        android.view.View(c)
                                     }
                                 },
                             )

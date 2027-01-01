@@ -20,3 +20,13 @@
 
 # libmpv JNI callbacks
 -keep class dev.jdtech.mpv.** { *; }
+
+# Google Cast OptionsProvider (loaded reflectively from AndroidManifest.xml)
+-keep class com.carlos.jellyfinclient.cast.CastOptionsProvider {
+    public <init>();
+    *;
+}
+-keep class * implements com.google.android.gms.cast.framework.OptionsProvider {
+    public <init>();
+    *;
+}
