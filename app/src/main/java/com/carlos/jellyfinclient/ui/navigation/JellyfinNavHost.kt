@@ -67,6 +67,7 @@ import com.carlos.jellyfinclient.AppContainer
 import com.carlos.jellyfinclient.data.local.JellyfinSession
 import com.carlos.jellyfinclient.data.local.SavedAccount
 import com.carlos.jellyfinclient.ui.account.AccountScreen
+import com.carlos.jellyfinclient.ui.account.SettingsScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -460,6 +461,20 @@ private fun AuthenticatedApp(
                         }
                     },
                     onSwitchProfile = onSwitchProfile,
+                    onOpenSettings = { navController.navigate("settings") },
+                )
+            }
+            composable(
+                route = "settings",
+                enterTransition = { slideInHorizontally(tween(260)) { it / 6 } + fadeIn(tween(240)) },
+                exitTransition = { fadeOut(tween(180)) },
+                popEnterTransition = { fadeIn(tween(200)) },
+                popExitTransition = { slideOutHorizontally(tween(240)) { it / 6 } + fadeOut(tween(200)) },
+            ) {
+                SettingsScreen(
+                    repository = container.repository,
+                    session = activeSession,
+                    onBack = { navController.popBackStack() },
                 )
             }
             composable(

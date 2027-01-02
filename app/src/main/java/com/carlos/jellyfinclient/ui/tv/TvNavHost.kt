@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -78,6 +79,7 @@ private val tvRailItems = listOf(
     TvRailItem("libraries", "Bibliotecas", Icons.Rounded.VideoLibrary),
     TvRailItem("search", "Buscar", Icons.Rounded.Search),
     TvRailItem("account", "Cuenta", Icons.Rounded.Person),
+    TvRailItem("settings", "Ajustes", Icons.Rounded.Settings),
 )
 
 private data class TvBootState(
@@ -291,7 +293,7 @@ private fun TvAuthenticatedApp(
                             tint = if (selected) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
                             modifier = Modifier.size(26.dp),
                         )
-                        if (item.route == "account" && pendingUpdate != null) {
+                        if (item.route == "settings" && pendingUpdate != null) {
                             Box(
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
@@ -366,6 +368,12 @@ private fun TvAuthenticatedApp(
                         }
                     },
                     onSwitchProfile = onSwitchProfile,
+                )
+            }
+            composable("settings") {
+                TvSettingsScreen(
+                    repository = container.repository,
+                    session = activeSession,
                 )
             }
             composable(
