@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.Forward10
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -40,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,7 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.carlos.jellyfinclient.data.api.MediaSegmentDto
 import com.carlos.jellyfinclient.data.api.SessionInfoDto
+import com.carlos.jellyfinclient.data.api.UrlUtils
 import com.carlos.jellyfinclient.data.repository.JellyfinRepository
 import com.carlos.jellyfinclient.ui.theme.JellyfinColors
 import kotlinx.coroutines.launch
@@ -63,6 +67,7 @@ fun TvRemoteDialog(
     var selectedSession by remember { mutableStateOf<SessionInfoDto?>(null) }
     var loading by remember { mutableStateOf(true) }
     var statusText by remember { mutableStateOf<String?>(null) }
+    var mediaSegments by remember { mutableStateOf<List<MediaSegmentDto>>(emptyList()) }
 
     fun refresh() {
         loading = true
@@ -83,6 +88,35 @@ fun TvRemoteDialog(
     }
 
     LaunchedEffect(Unit) { refresh() }
+
+    val activeItemId = selectedSession?.nowPlayingItem?.id?.takeIf { it.isNotBlank() }
+    LaunchedEffect(activeItemId) {
+        mediaSegments = if (activeItemId != null) {
+            repository.getMediaSegments(activeItemId)
+        } else {
+            emptyList()
+        }
+    }
+
+    val introSegment = mediaSegments.firstOrNull { seg ->
+        val t = seg.type.lowercase()
+        (t.contains("intro") || t.contains("recap")) && seg.endTicks > 0L
+    }
+    val outroSegment = mediaSegments.firstOrNull { seg ->
+        val t = seg.type.lowercase()
+        (t.contains("outro") || t.contains("credits")) && seg.endTicks > 0L
+    }
+
+    fun skipToSegment(segment: MediaSegmentDto?, label: String) {
+        val target = selectedSession ?: return
+        val seg = segment ?: return
+        val seekMs = UrlUtils.ticksToMs(seg.endTicks)
+        scope.launch {
+            repository.sendRemotePlaystateCommand(target.id, "Seek", seekPositionMs = seekMs)
+                .onSuccess { statusText = label }
+                .onFailure { statusText = "Error: ${it.localizedMessage ?: "Seek"}" }
+        }
+    }
 
     fun sendPlaystate(command: String, label: String) {
         val target = selectedSession ?: return
@@ -234,6 +268,83 @@ fun TvRemoteDialog(
                     }
                     RemoteCircleButton(Icons.Rounded.SkipNext, "Siguiente") {
                         sendPlaystate("NextTrack", "Siguiente")
+                    }
+                }
+
+                // Skip Intro / Credits controls (when playing an item)
+                if (activeItemId != null) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        val hasIntro = introSegment != null
+                        val hasOutro = outroSegment != null
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(if (hasIntro) 1f else 0.45f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (hasIntro) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                .border(
+                                    1.dp,
+                                    if (hasIntro) JellyfinColors.Primary else JellyfinColors.Border,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable(enabled = hasIntro) {
+                                    skipToSegment(introSegment, "Intro saltada")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.FastForward,
+                                contentDescription = null,
+                                tint = if (hasIntro) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = "Saltar intro",
+                                color = if (hasIntro) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .alpha(if (hasOutro) 1f else 0.45f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (hasOutro) JellyfinColors.PrimarySoft else JellyfinColors.SurfaceElevated)
+                                .border(
+                                    1.dp,
+                                    if (hasOutro) JellyfinColors.Primary else JellyfinColors.Border,
+                                    RoundedCornerShape(12.dp),
+                                )
+                                .clickable(enabled = hasOutro) {
+                                    skipToSegment(outroSegment, "Créditos saltados")
+                                }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.SkipNext,
+                                contentDescription = null,
+                                tint = if (hasOutro) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.size(6.dp))
+                            Text(
+                                text = "Saltar créditos",
+                                color = if (hasOutro) JellyfinColors.PrimaryLight else JellyfinColors.Muted,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
 
