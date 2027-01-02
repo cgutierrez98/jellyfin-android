@@ -361,6 +361,10 @@ class JellyfinRepository(
         sessionStore.saveNormalizeAudio(enabled)
     }
 
+    suspend fun savePlayerBrightness(brightness: Float) {
+        sessionStore.savePlayerBrightness(brightness)
+    }
+
     suspend fun search(
         query: String,
         includeItemTypes: String = "Movie,Series,Episode",

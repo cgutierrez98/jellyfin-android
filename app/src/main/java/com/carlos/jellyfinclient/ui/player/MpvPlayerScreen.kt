@@ -132,6 +132,7 @@ fun MpvPlayerOverlay(
     onProgressReport: (positionMs: Long, durationMs: Long, isPaused: Boolean) -> Unit = { _, _, _ -> },
     onPlaybackCompleted: () -> Unit = {},
     onPositionChanged: (positionMs: Long, durationMs: Long) -> Unit,
+    onBrightnessChanged: (Float) -> Unit = {},
     onSwitchToExo: (positionMs: Long) -> Unit,
     onBack: (positionMs: Long) -> Unit,
 ) {
@@ -642,7 +643,11 @@ fun MpvPlayerOverlay(
                         }
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
-                                onDragEnd = { gestureHudLabel = null },
+                                onDragEnd = {
+                                    gestureHudLabel = null
+                                    val saved = context.findActivity()?.window?.attributes?.screenBrightness ?: -1f
+                                    if (saved in 0.05f..1f) onBrightnessChanged(saved)
+                                },
                                 onDragCancel = { gestureHudLabel = null },
                                 onVerticalDrag = { _, dragAmount ->
                                     val win = context.findActivity()?.window ?: return@detectVerticalDragGestures

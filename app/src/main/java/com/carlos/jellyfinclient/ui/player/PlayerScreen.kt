@@ -364,6 +364,18 @@ fun PlayerScreen(
         }
     }
 
+    // Restore remembered player brightness when opening a video
+    LaunchedEffect(session.playerBrightness) {
+        val remembered = session.playerBrightness
+        if (remembered in 0.05f..1f) {
+            context.findActivity()?.window?.let { win ->
+                val lp = win.attributes
+                lp.screenBrightness = remembered
+                win.attributes = lp
+            }
+        }
+    }
+
     // Keep automatic PiP state + RemoteActions synced for mobile swipe-home / Home button.
     // Re-assert FLAG_KEEP_SCREEN_ON so buffering/pauses never drop the wake flag.
     DisposableEffect(isPlaying, isBuffering) {
@@ -885,6 +897,9 @@ fun PlayerScreen(
             onPositionChanged = { pos, dur ->
                 positionMs = pos
                 if (dur > 0L) durationMs = dur
+            },
+            onBrightnessChanged = { brightness ->
+                scope.launch { repository.savePlayerBrightness(brightness) }
             },
             onSwitchToExo = { resumePos ->
                 activeStartMs = resumePos
@@ -1560,7 +1575,13 @@ fun PlayerScreen(
                         }
                         .pointerInput(Unit) {
                             detectVerticalDragGestures(
-                                onDragEnd = { gestureHudLabel = null },
+                                onDragEnd = {
+                                    gestureHudLabel = null
+                                    val saved = context.findActivity()?.window?.attributes?.screenBrightness ?: -1f
+                                    if (saved in 0.05f..1f) {
+                                        scope.launch { repository.savePlayerBrightness(saved) }
+                                    }
+                                },
                                 onDragCancel = { gestureHudLabel = null },
                                 onVerticalDrag = { _, dragAmount ->
                                     val win = context.findActivity()?.window ?: return@detectVerticalDragGestures

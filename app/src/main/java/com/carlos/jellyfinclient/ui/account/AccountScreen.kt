@@ -1,5 +1,10 @@
 package com.carlos.jellyfinclient.ui.account
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -342,7 +347,11 @@ fun AccountScreen(
                     }
                 },
             )
-            if (devicesExpanded) {
+            AnimatedVisibility(
+                visible = devicesExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -420,7 +429,11 @@ fun AccountScreen(
                 },
                 onClick = { if (downloads.isNotEmpty()) downloadsExpanded = !downloadsExpanded },
             )
-            if (downloadsExpanded && downloads.isNotEmpty()) {
+            AnimatedVisibility(
+                visible = downloadsExpanded && downloads.isNotEmpty(),
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut(),
+            ) {
                 Column(
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),

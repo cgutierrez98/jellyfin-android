@@ -145,6 +145,7 @@ data class JellyfinSession(
     val smartDownloads: Boolean = false,
     val newEpisodeAlerts: Boolean = false,
     val normalizeAudio: Boolean = false,
+    val playerBrightness: Float = -1f,
 )
 
 class SessionStore(private val context: Context) {
@@ -166,6 +167,7 @@ class SessionStore(private val context: Context) {
         val SMART_DOWNLOADS = booleanPreferencesKey("smart_downloads")
         val NEW_EPISODE_ALERTS = booleanPreferencesKey("new_episode_alerts")
         val NORMALIZE_AUDIO = booleanPreferencesKey("normalize_audio")
+        val PLAYER_BRIGHTNESS = floatPreferencesKey("player_brightness")
         val SAVED_ACCOUNTS_JSON = stringPreferencesKey("saved_accounts_json")
         val APP_SKIN = stringPreferencesKey("app_skin")
     }
@@ -208,6 +210,7 @@ class SessionStore(private val context: Context) {
                 smartDownloads = prefs[Keys.SMART_DOWNLOADS] ?: false,
                 newEpisodeAlerts = prefs[Keys.NEW_EPISODE_ALERTS] ?: false,
                 normalizeAudio = prefs[Keys.NORMALIZE_AUDIO] ?: false,
+                playerBrightness = prefs[Keys.PLAYER_BRIGHTNESS] ?: -1f,
             )
         }
     }
@@ -317,6 +320,12 @@ class SessionStore(private val context: Context) {
     suspend fun saveNormalizeAudio(enabled: Boolean) {
         context.dataStore.edit { prefs ->
             prefs[Keys.NORMALIZE_AUDIO] = enabled
+        }
+    }
+
+    suspend fun savePlayerBrightness(brightness: Float) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.PLAYER_BRIGHTNESS] = if (brightness < 0f) -1f else brightness.coerceIn(0.05f, 1f)
         }
     }
 
