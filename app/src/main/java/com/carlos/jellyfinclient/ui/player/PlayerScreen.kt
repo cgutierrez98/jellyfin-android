@@ -855,6 +855,7 @@ fun PlayerScreen(
             subtitleScale = session.subtitleScale,
             subtitleBackground = session.subtitleBackground,
             normalizeAudio = session.normalizeAudio,
+            autoSkipIntroCredits = session.autoSkipIntroCredits,
             mediaSegments = mediaSegments,
             previousEpisode = previousEpisode,
             nextEpisode = nextEpisode,
@@ -1480,9 +1481,19 @@ fun PlayerScreen(
             val posTicks = UrlUtils.msToTicks(positionMs)
             mediaSegments.firstOrNull { seg ->
                 val t = seg.type.lowercase()
-                (t.contains("intro") || t.contains("outro") || t.contains("recap")) &&
+                (t.contains("intro") || t.contains("outro") || t.contains("recap") || t.contains("credits")) &&
                     posTicks in seg.startTicks..seg.endTicks &&
                     seg.endTicks > seg.startTicks
+            }
+        }
+        var lastAutoSkippedKey by remember(activeItemId) { mutableStateOf<String?>(null) }
+        LaunchedEffect(activeSegment?.startTicks, activeSegment?.endTicks, session.autoSkipIntroCredits, showNextOverlay) {
+            val seg = activeSegment ?: return@LaunchedEffect
+            if (!session.autoSkipIntroCredits || showNextOverlay) return@LaunchedEffect
+            val key = "${seg.type}:${seg.startTicks}:${seg.endTicks}"
+            if (lastAutoSkippedKey != key) {
+                lastAutoSkippedKey = key
+                exoPlayer.seekTo(UrlUtils.ticksToMs(seg.endTicks))
             }
         }
         AnimatedVisibility(

@@ -90,14 +90,34 @@ class JellyfinRepository(
             lastDiscoveryAttemptMs = recheckNow
 
             val session = sessionStore.sessionFlow.first() ?: return@withLock null
-            val candidates = com.carlos.jellyfinclient.data.api.ServerDiscovery
-                .discoverLocalServers(timeoutMs = 2000)
-                .map { it.address }
-                .filter { it.isNotBlank() && !it.equals(failedUrl, ignoreCase = true) }
+            var expectedServerId = session.serverId.trim()
+            if (expectedServerId.isBlank() && session.fallbackServerUrl.isNotBlank()) {
+                expectedServerId = fetchServerId(session.fallbackServerUrl).orEmpty()
+                if (expectedServerId.isNotBlank()) {
+                    sessionStore.saveServerId(expectedServerId)
+                }
+            }
 
-            val newUrl = candidates.firstOrNull { candidate ->
-                pingServer(candidate).isSuccess
+            val discovered = com.carlos.jellyfinclient.data.api.ServerDiscovery
+                .discoverLocalServers(timeoutMs = 2000)
+                .filter { it.address.isNotBlank() && !it.address.equals(failedUrl, ignoreCase = true) }
+                .filter { candidate ->
+                    expectedServerId.isBlank() ||
+                        (candidate.id.isNotBlank() && candidate.id.equals(expectedServerId, ignoreCase = true))
+                }
+
+            val matched = discovered.firstOrNull { candidate ->
+                if (expectedServerId.isNotBlank()) {
+                    val actualId = fetchServerId(candidate.address)
+                    actualId != null && actualId.equals(expectedServerId, ignoreCase = true)
+                } else {
+                    pingServer(candidate.address).isSuccess
+                }
             } ?: return@withLock null
+            val newUrl = matched.address
+            if (expectedServerId.isBlank() && matched.id.isNotBlank()) {
+                sessionStore.saveServerId(matched.id)
+            }
 
             swapMutex.withLock {
                 val latest = sessionStore.sessionFlow.first() ?: return@withLock
@@ -363,6 +383,32 @@ class JellyfinRepository(
 
     suspend fun savePlayerBrightness(brightness: Float) {
         sessionStore.savePlayerBrightness(brightness)
+    }
+
+    suspend fun saveAutoSkipIntroCredits(enabled: Boolean) {
+        sessionStore.saveAutoSkipIntroCredits(enabled)
+    }
+
+    /** Reads the Jellyfin server Id from /System/Info/Public to verify UDP discovery candidates. */
+    private suspend fun fetchServerId(rawUrl: String): String? = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        runCatching {
+            val base = UrlUtils.normalizeServerUrl(rawUrl)
+            if (base.isBlank()) return@runCatching null
+            val client = OkHttpClient.Builder()
+                .connectTimeout(4, TimeUnit.SECONDS)
+                .readTimeout(4, TimeUnit.SECONDS)
+                .connectionSpecs(com.carlos.jellyfinclient.data.api.ConnectionSecurity.secureConnectionSpecs)
+                .followSslRedirects(false)
+                .addInterceptor(com.carlos.jellyfinclient.data.api.CleartextGuardInterceptor())
+                .build()
+            val req = okhttp3.Request.Builder().url("$base/System/Info/Public").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@runCatching null
+                val body = resp.body?.string().orEmpty()
+                val obj = json.decodeFromString<kotlinx.serialization.json.JsonObject>(body)
+                (obj["Id"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.takeIf { it.isNotBlank() }
+            }
+        }.getOrNull()
     }
 
     suspend fun search(

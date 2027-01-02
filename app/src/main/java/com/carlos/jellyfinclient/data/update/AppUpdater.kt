@@ -11,6 +11,7 @@ import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 @Serializable
@@ -25,6 +26,7 @@ data class GithubReleaseDto(
 data class GithubAssetDto(
     @SerialName("name") val name: String = "",
     @SerialName("browser_download_url") val browserDownloadUrl: String = "",
+    @SerialName("digest") val digest: String? = null,
 )
 
 data class AvailableUpdate(
@@ -32,6 +34,7 @@ data class AvailableUpdate(
     val title: String,
     val notes: String,
     val downloadUrl: String,
+    val expectedSha256: String? = null,
 )
 
 object AppUpdateState {
@@ -69,6 +72,25 @@ object AppUpdater {
         return false
     }
 
+    /**
+     * Extracts an expected SHA-256 hex digest (64 chars) from the GitHub asset `digest`
+     * field (`sha256:...`) or, as a fallback, from the release notes body.
+     */
+    fun extractExpectedSha256(assetDigest: String?, releaseBody: String, assetName: String): String? {
+        val fromDigest = assetDigest?.trim()
+            ?.removePrefix("sha256:")
+            ?.removePrefix("SHA256:")
+            ?.lowercase()
+        if (fromDigest != null && fromDigest.matches(Regex("^[0-9a-f]{64}$"))) {
+            return fromDigest
+        }
+        if (releaseBody.isBlank()) return null
+        val escapedName = Regex.escape(assetName)
+        val lineMatch = Regex("(?i)$escapedName[^\\n\\r]{0,120}([0-9a-f]{64})").find(releaseBody)
+            ?: Regex("(?i)sha-?256[^0-9a-f]{0,20}([0-9a-f]{64})").find(releaseBody)
+        return lineMatch?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
     private fun parseVersionParts(version: String): List<Int> {
         return version.trim()
             .removePrefix("v")
@@ -104,6 +126,7 @@ object AppUpdater {
                     title = release.name.ifBlank { release.tagName },
                     notes = release.body,
                     downloadUrl = apkAsset.browserDownloadUrl,
+                    expectedSha256 = extractExpectedSha256(apkAsset.digest, release.body, apkAsset.name),
                 )
             }
         }
@@ -122,6 +145,7 @@ object AppUpdater {
             val request = Request.Builder()
                 .url(update.downloadUrl)
                 .build()
+            val sha256Digest = MessageDigest.getInstance("SHA-256")
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     error("Error descargando APK (HTTP ${response.code})")
@@ -135,6 +159,7 @@ object AppUpdater {
                         var read: Int
                         var lastPct = -1
                         while (input.read(buffer).also { read = it } != -1) {
+                            sha256Digest.update(buffer, 0, read)
                             output.write(buffer, 0, read)
                             downloaded += read
                             if (total > 0L) {
@@ -146,6 +171,15 @@ object AppUpdater {
                             }
                         }
                     }
+                }
+            }
+
+            val expectedHash = update.expectedSha256?.lowercase()
+            if (!expectedHash.isNullOrBlank()) {
+                val actualHash = sha256Digest.digest().joinToString("") { "%02x".format(it) }
+                if (actualHash != expectedHash) {
+                    apkFile.delete()
+                    error("Verificación SHA-256 fallida: el APK descargado no coincide con el hash oficial.")
                 }
             }
 

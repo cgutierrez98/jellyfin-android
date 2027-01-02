@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PhoneAndroid
@@ -361,6 +362,14 @@ fun SettingsScreen(
                 subtitle = "Equilibra diálogos bajos y explosiones en libmpv (dynaudnorm).",
                 checked = session.normalizeAudio,
                 onCheckedChange = { scope.launch { repository.saveNormalizeAudio(it) } },
+            )
+            MenuDivider()
+            SettingsToggleRow(
+                icon = Icons.Rounded.FastForward,
+                title = "Salto automático de intro/créditos",
+                subtitle = "Salta automáticamente intros, resúmenes y créditos detectados por Jellyfin.",
+                checked = session.autoSkipIntroCredits,
+                onCheckedChange = { scope.launch { repository.saveAutoSkipIntroCredits(it) } },
             )
         }
 

@@ -122,6 +122,7 @@ fun MpvPlayerOverlay(
     subtitleScale: Float = 1.0f,
     subtitleBackground: Boolean = true,
     normalizeAudio: Boolean = false,
+    autoSkipIntroCredits: Boolean = false,
     mediaSegments: List<MediaSegmentDto> = emptyList(),
     previousEpisode: BaseItemDto? = null,
     nextEpisode: BaseItemDto? = null,
@@ -984,10 +985,24 @@ fun MpvPlayerOverlay(
 
         // Skip Intro / Outro / Recap button for libmpv
         val activeSegment = mediaSegments.firstOrNull { seg ->
+            val t = seg.type.lowercase()
             val startMs = UrlUtils.ticksToMs(seg.startTicks)
             val endMs = UrlUtils.ticksToMs(seg.endTicks)
             val curMs = (positionSec * 1000).toLong()
-            endMs > startMs && curMs in startMs..(endMs - 1_500L)
+            (t.contains("intro") || t.contains("outro") || t.contains("recap") || t.contains("credits")) &&
+                endMs > startMs && curMs in startMs..(endMs - 1_500L)
+        }
+        var lastAutoSkippedKey by remember(url) { mutableStateOf<String?>(null) }
+        LaunchedEffect(activeSegment?.startTicks, activeSegment?.endTicks, autoSkipIntroCredits, showNextOverlay) {
+            val seg = activeSegment ?: return@LaunchedEffect
+            if (!autoSkipIntroCredits || showNextOverlay) return@LaunchedEffect
+            val key = "${seg.type}:${seg.startTicks}:${seg.endTicks}"
+            if (lastAutoSkippedKey != key) {
+                lastAutoSkippedKey = key
+                val targetSec = UrlUtils.ticksToMs(seg.endTicks) / 1000.0
+                runCatching { mpv?.command(arrayOf("seek", targetSec.toString(), "absolute")) }
+                positionSec = targetSec
+            }
         }
         AnimatedVisibility(
             visible = activeSegment != null && !isInPipMode && !showNextOverlay,

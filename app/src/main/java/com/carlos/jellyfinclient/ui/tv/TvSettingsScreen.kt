@@ -171,6 +171,27 @@ fun TvSettingsScreen(
                     )
                 }
 
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .tvFocusable(shape = RoundedCornerShape(10.dp), onClick = {
+                            scope.launch { repository.saveAutoSkipIntroCredits(!session.autoSkipIntroCredits) }
+                        })
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Salto automático de intro/créditos", style = MaterialTheme.typography.titleMedium)
+                        Text("Salta intros, resúmenes y créditos automáticamente.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = session.autoSkipIntroCredits,
+                        onCheckedChange = { scope.launch { repository.saveAutoSkipIntroCredits(it) } },
+                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = JellyfinColors.Primary),
+                    )
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Tamaño de subtítulos", style = MaterialTheme.typography.titleMedium)
                     val sizes = listOf(0.85f to "S", 1.0f to "M", 1.25f to "L", 1.45f to "XL")
